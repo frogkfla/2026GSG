@@ -43,11 +43,35 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Shaders\Material.fs">
+      <Filter>소스 파일\Shaders</Filter>
+    </None>
+    <None Include="Shaders\Material.vs">
+      <Filter>소스 파일\Shaders</Filter>
+    </None>
+    <None Include="Shaders\PostProcess.fs">
+      <Filter>소스 파일\Shaders</Filter>
+    </None>
+    <None Include="Shaders\PostProcess.vs">
+      <Filter>소스 파일\Shaders</Filter>
+    </None>
     <None Include="Shaders\SolidRect.fs">
       <Filter>소스 파일\Shaders</Filter>
     </None>
     <None Include="Shaders\SolidRect.vs">
       <Filter>소스 파일\Shaders</Filter>
+    </None>
+    <None Include="Assets\CharacterSprites.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\FantasyPanel.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\FrontierProps.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\WastelandTiles.png">
+      <Filter>리소스 파일</Filter>
     </None>
   </ItemGroup>
 </Project>

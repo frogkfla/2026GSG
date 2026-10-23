@@ -170,10 +170,38 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Shaders\Material.fs" />
+    <None Include="Shaders\Material.vs" />
+    <None Include="Shaders\PostProcess.fs" />
+    <None Include="Shaders\PostProcess.vs" />
     <None Include="Shaders\SolidRect.fs" />
     <None Include="Shaders\SolidRect.vs" />
+    <None Include="Assets\CharacterSprites.png" />
+    <None Include="Assets\FantasyPanel.png" />
+    <None Include="Assets\FrontierProps.png" />
+    <None Include="Assets\WastelandTiles.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <RendererShader Include="Shaders\Material.fs" />
+    <RendererShader Include="Shaders\Material.vs" />
+    <RendererShader Include="Shaders\PostProcess.fs" />
+    <RendererShader Include="Shaders\PostProcess.vs" />
+    <RendererShader Include="Shaders\SolidRect.fs" />
+    <RendererShader Include="Shaders\SolidRect.vs" />
+  </ItemGroup>
+  <ItemGroup>
+    <GameAsset Include="Assets\CharacterSprites.png" />
+    <GameAsset Include="Assets\FantasyPanel.png" />
+    <GameAsset Include="Assets\FrontierProps.png" />
+    <GameAsset Include="Assets\WastelandTiles.png" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="CopyRendererShaders" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)Shaders" />
+    <Copy SourceFiles="@(RendererShader)" DestinationFolder="$(OutDir)Shaders" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(OutDir)Assets" />
+    <Copy SourceFiles="@(GameAsset)" DestinationFolder="$(OutDir)Assets" SkipUnchangedFiles="true" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
