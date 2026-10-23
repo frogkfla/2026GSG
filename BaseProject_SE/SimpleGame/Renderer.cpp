@@ -657,13 +657,13 @@ void Renderer::DrawCharacter(int type, int direction, int frame, float x, float 
     if (type > 1) type = 1;
     if (direction < 0) direction = 0;
     if (direction > 3) direction = 3;
-    // CharacterSprites.png contains three authored poses per direction. Its fourth
-    // quarter is transparent, so cycling over four cells made every fourth frame vanish.
-    const int animationFrames = 3;
+    // The authored cells are 240 px wide inside the 1280 px atlas (the last
+    // 320 px are unused); dividing the atlas into quarters mixed neighboring poses.
+    const int animationFrames = 4;
     frame %= animationFrames;
     if (frame < 0) frame += animationFrames;
     const int row = type * 4 + direction;
-    const float cellW = 0.25f, cellH = 0.125f;
+    const float cellW = 3.0f / 16.0f, cellH = 0.125f;
     const float insetX = 1.0f / m_CharacterAtlasWidth;
     const float insetY = 1.0f / m_CharacterAtlasHeight;
     const float uv[4] = { frame * cellW + insetX, (row + 1) * cellH - insetY,

@@ -158,8 +158,8 @@ namespace
         {
             WorldToScreen(kMole.x, kMole.y, &sx, &sy);
             g_Renderer->DrawShadow(sx, sy - 19.0f, 39.0f, 15.0f, 0.68f);
-            g_Renderer->DrawCharacter(1, 0, static_cast<int>(g_SceneTime * 3.0f) % 3,
-                sx, sy - 2.0f, 58.0f, 23.0f);
+            g_Renderer->DrawCharacter(1, 0, static_cast<int>(g_SceneTime * 4.0f) % 4,
+                sx, sy + 22.0f, 39.0f, 47.0f);
             g_Renderer->DrawTextBitmap(L"토토", sx + g_WindowWidth * 0.5f - 18.0f,
                 sy + g_WindowHeight * 0.5f + 66.0f);
         }
@@ -183,10 +183,9 @@ namespace
         if (g_IsMoving && static_cast<int>(g_WalkTime * 7.0f) % 3 == 0)
             g_Renderer->AddPointLight(sx, sy + 28.0f, 90.0f, 0.82f, 0.54f, 0.30f, 0.08f);
         g_Renderer->DrawShadow(sx, sy - 24.0f, 33.0f, 17.0f, 0.86f);
-        const int playerFrame = g_IsMoving ? static_cast<int>(g_WalkTime * 6.0f) % 3 : 0;
-        // Keep the atlas artwork's natural wide silhouette and align all poses by
-        // their feet instead of squeezing the 320x192 source cell into a tall quad.
-        g_Renderer->DrawCharacter(0, g_PlayerDirection, playerFrame, sx, sy + 20.0f, 68.0f, 44.0f);
+        const int playerFrame = g_IsMoving ? static_cast<int>(g_WalkTime * 8.0f) % 4 : 0;
+        // Keep the original portrait display ratio and align each pose by its feet.
+        g_Renderer->DrawCharacter(0, g_PlayerDirection, playerFrame, sx, sy + 31.0f, 42.0f, 56.0f);
         if (g_AttackFlash > 0.0f)
         {
             g_Renderer->AddPointLight(sx + g_FacingX * 44.0f, sy + 20.0f, 125.0f, 1.0f, 0.70f, 0.28f, 0.48f);
@@ -203,8 +202,8 @@ namespace
             else WorldToScreen(g_TotoWorldX, g_TotoWorldY, &totoSX, &totoSY);
             g_Renderer->DrawShadow(totoSX, totoSY - 18.0f, 38.0f, 15.0f, 0.73f);
             const int totoDirection = g_TotoFollowing ? g_PlayerDirection : 0;
-            g_Renderer->DrawCharacter(1, totoDirection, static_cast<int>(g_SceneTime * 3.0f) % 3,
-                totoSX, totoSY - 2.0f, 58.0f, 23.0f);
+            g_Renderer->DrawCharacter(1, totoDirection, static_cast<int>(g_SceneTime * 4.0f) % 4,
+                totoSX, totoSY + 20.0f, 39.0f, 46.0f);
             g_Renderer->DrawTextBitmap(L"토토", totoSX + g_WindowWidth * 0.5f - 18.0f,
                 totoSY + g_WindowHeight * 0.5f + 64.0f);
         }
