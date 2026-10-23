@@ -43,6 +43,10 @@ Renderer::~Renderer()
     if (m_SpriteAtlas != 0) glDeleteTextures(1, &m_SpriteAtlas);
     if (m_TerrainAtlas != 0) glDeleteTextures(1, &m_TerrainAtlas);
     if (m_CharacterAtlas != 0) glDeleteTextures(1, &m_CharacterAtlas);
+    if (m_BackdropTexture != 0) glDeleteTextures(1, &m_BackdropTexture);
+    if (m_RootSlashTexture != 0) glDeleteTextures(1, &m_RootSlashTexture);
+    if (m_TotoBurstTexture != 0) glDeleteTextures(1, &m_TotoBurstTexture);
+    if (m_ThornChargeTexture != 0) glDeleteTextures(1, &m_ThornChargeTexture);
     if (m_PropAtlas != 0) glDeleteTextures(1, &m_PropAtlas);
     if (m_UiAtlas != 0) glDeleteTextures(1, &m_UiAtlas);
     if (m_ShadowTexture != 0) glDeleteTextures(1, &m_ShadowTexture);
@@ -75,6 +79,10 @@ void Renderer::Initialize(int windowSizeX, int windowSizeY)
     CreateSpriteAtlas();
     LoadImageTexture(L"WastelandTiles.png", &m_TerrainAtlas, &atlasWidth, &atlasHeight);
     LoadImageTexture(L"CharacterSprites.png", &m_CharacterAtlas, &m_CharacterAtlasWidth, &m_CharacterAtlasHeight);
+    LoadImageTexture(L"WastelandBackdrop.png", &m_BackdropTexture, &atlasWidth, &atlasHeight);
+    LoadImageTexture(L"RootSlash.png", &m_RootSlashTexture, &atlasWidth, &atlasHeight);
+    LoadImageTexture(L"TotoSoilBurst.png", &m_TotoBurstTexture, &atlasWidth, &atlasHeight);
+    LoadImageTexture(L"ThornCharge.png", &m_ThornChargeTexture, &atlasWidth, &atlasHeight);
     LoadImageTexture(L"FrontierProps.png", &m_PropAtlas, &atlasWidth, &atlasHeight);
     LoadImageTexture(L"FantasyPanel.png", &m_UiAtlas, &atlasWidth, &atlasHeight);
     CreateShadowTexture();
@@ -82,7 +90,8 @@ void Renderer::Initialize(int windowSizeX, int windowSizeY)
 
     m_Initialized = m_SolidRectShader != 0 && m_MaterialShader != 0 &&
         m_PostProcessShader != 0 && m_VBORect != 0 && m_RenderTarget != 0 &&
-        m_TerrainAtlas != 0 && m_CharacterAtlas != 0 && m_PropAtlas != 0 && m_UiAtlas != 0;
+        m_TerrainAtlas != 0 && m_CharacterAtlas != 0 && m_PropAtlas != 0 && m_UiAtlas != 0 &&
+        m_BackdropTexture != 0 && m_RootSlashTexture != 0 && m_TotoBurstTexture != 0 && m_ThornChargeTexture != 0;
     if (!m_Initialized)
         std::cerr << "Renderer initialization incomplete. Some shaders or framebuffer resources are unavailable." << std::endl;
 }
@@ -589,7 +598,7 @@ void Renderer::DrawSolidRectSized(float x, float y, float halfWidth, float halfH
 }
 
 void Renderer::DrawTexturedQuad(float x, float y, float halfWidth, float halfHeight, GLuint texture,
-    const float uvRect[4], float tintR, float tintG, float tintB, float tintA, bool diamond)
+    const float uvRect[4], float tintR, float tintG, float tintB, float tintA, bool diamond, float rotationRadians)
 {
     if (m_MaterialShader == 0 || texture == 0) return;
     float glX = 0.0f, glY = 0.0f;
@@ -601,6 +610,7 @@ void Renderer::DrawTexturedQuad(float x, float y, float halfWidth, float halfHei
     glUniform4f(glGetUniformLocation(m_MaterialShader, "u_UVRect"), uvRect[0], uvRect[1], uvRect[2], uvRect[3]);
     glUniform4f(glGetUniformLocation(m_MaterialShader, "u_Tint"), tintR, tintG, tintB, tintA);
     glUniform1i(glGetUniformLocation(m_MaterialShader, "u_Diamond"), diamond ? 1 : 0);
+    glUniform1f(glGetUniformLocation(m_MaterialShader, "u_Rotation"), rotationRadians);
     glUniform1i(glGetUniformLocation(m_MaterialShader, "u_Texture"), 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -671,6 +681,29 @@ void Renderer::DrawCharacter(int type, int direction, int frame, float x, float 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DrawTexturedQuad(x, y, halfWidth, halfHeight, m_CharacterAtlas, uv, 1.0f, 1.0f, 1.0f, 1.0f);
+    glDisable(GL_BLEND);
+}
+
+void Renderer::DrawBackdrop(float x, float y, float halfWidth, float halfHeight)
+{
+    if (m_BackdropTexture == 0) return;
+    const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    DrawTexturedQuad(x, y, halfWidth, halfHeight, m_BackdropTexture, uv, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+void Renderer::DrawCombatEffect(int effect, float x, float y, float halfWidth, float halfHeight,
+    float rotationRadians, float opacity, float tintR, float tintG, float tintB)
+{
+    GLuint texture = 0;
+    if (effect == 0) texture = m_RootSlashTexture;
+    else if (effect == 1) texture = m_TotoBurstTexture;
+    else if (effect == 2) texture = m_ThornChargeTexture;
+    if (texture == 0 || opacity <= 0.0f) return;
+    const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    DrawTexturedQuad(x, y, halfWidth, halfHeight, texture, uv, tintR, tintG, tintB,
+        opacity > 1.0f ? 1.0f : opacity, false, rotationRadians);
     glDisable(GL_BLEND);
 }
 

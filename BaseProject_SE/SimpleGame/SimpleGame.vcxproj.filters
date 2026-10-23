@@ -70,7 +70,19 @@
     <None Include="Assets\FrontierProps.png">
       <Filter>리소스 파일</Filter>
     </None>
+    <None Include="Assets\RootSlash.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\ThornCharge.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\TotoSoilBurst.png">
+      <Filter>리소스 파일</Filter>
+    </None>
     <None Include="Assets\WastelandTiles.png">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Assets\WastelandBackdrop.png">
       <Filter>리소스 파일</Filter>
     </None>
   </ItemGroup>

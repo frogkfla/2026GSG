@@ -33,6 +33,9 @@ public:
 	void DrawMaterialRect(float x, float y, float halfWidth, float halfHeight, int material, float repeatX, float repeatY);
 	void DrawSprite(int type, int frame, float x, float y, float halfWidth, float halfHeight, bool flipX = false);
 	void DrawCharacter(int type, int direction, int frame, float x, float y, float halfWidth, float halfHeight);
+	void DrawBackdrop(float x, float y, float halfWidth, float halfHeight);
+	void DrawCombatEffect(int effect, float x, float y, float halfWidth, float halfHeight,
+		float rotationRadians, float opacity, float tintR = 1.0f, float tintG = 1.0f, float tintB = 1.0f);
 	void DrawAtlasTile(int column, int row, float x, float y, float halfWidth, float halfHeight);
 	void DrawTileBatch(const std::vector<AtlasTile>& tiles, float halfWidth, float halfHeight);
 	void DrawProp(int row, int column, float x, float y, float halfWidth, float halfHeight);
@@ -56,7 +59,8 @@ private:
 	void GetGLPosition(float x, float y, float *newX, float *newY);
 	std::string ResolveShaderPath(const char* filename);
 	void DrawTexturedQuad(float x, float y, float halfWidth, float halfHeight, GLuint texture,
-		const float uvRect[4], float tintR, float tintG, float tintB, float tintA, bool diamond = false);
+		const float uvRect[4], float tintR, float tintG, float tintB, float tintA,
+		bool diamond = false, float rotationRadians = 0.0f);
 	GLuint CreateTextTexture(const std::wstring& text, int* width, int* height);
 
 	struct CachedTextTexture
@@ -84,6 +88,10 @@ private:
 	GLuint m_SpriteAtlas = 0;
 	GLuint m_TerrainAtlas = 0;
 	GLuint m_CharacterAtlas = 0;
+	GLuint m_BackdropTexture = 0;
+	GLuint m_RootSlashTexture = 0;
+	GLuint m_TotoBurstTexture = 0;
+	GLuint m_ThornChargeTexture = 0;
 	GLuint m_PropAtlas = 0;
 	GLuint m_UiAtlas = 0;
 	GLuint m_ShadowTexture = 0;
