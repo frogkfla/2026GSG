@@ -1,0 +1,23 @@
+# Visual Studio and MSBuild output
+.vs/
+**/x64/
+**/Win32/
+**/Debug/
+**/Release/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.ipch
+*.obj
+*.pdb
+*.ilk
+*.pch
+*.idb
+*.tlog/
+*.lastbuildstate
+*.recipe
+*.log
+
+# Keep source assets and dependency libraries; exclude generated executables.
+*.exe
