@@ -40,6 +40,7 @@ public:
 	void DrawUiPanel(float x, float y, float halfWidth, float halfHeight);
 	void DrawEllipse(float x, float y, float halfWidth, float halfHeight, float r, float g, float b, float a);
 	void DrawTextBitmap(const std::wstring& text, float x, float y);
+	void DrawTextBitmap(const std::wstring& text, float x, float y, float maxWidth);
 
 private:
 	void Initialize(int windowSizeX, int windowSizeY);
@@ -91,6 +92,7 @@ private:
 	unsigned long long m_GdiPlusToken = 0;
 	struct SceneLight { float x; float y; float radius; float r; float g; float b; float intensity; };
 	std::vector<SceneLight> m_SceneLights;
+	std::vector<float> m_AtlasTileVertices;
 	std::map<std::wstring, CachedTextTexture> m_TextTextures;
 };
 

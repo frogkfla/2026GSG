@@ -657,8 +657,11 @@ void Renderer::DrawCharacter(int type, int direction, int frame, float x, float 
     if (type > 1) type = 1;
     if (direction < 0) direction = 0;
     if (direction > 3) direction = 3;
-    frame %= 4;
-    if (frame < 0) frame += 4;
+    // CharacterSprites.png contains three authored poses per direction. Its fourth
+    // quarter is transparent, so cycling over four cells made every fourth frame vanish.
+    const int animationFrames = 3;
+    frame %= animationFrames;
+    if (frame < 0) frame += animationFrames;
     const int row = type * 4 + direction;
     const float cellW = 0.25f, cellH = 0.125f;
     const float insetX = 1.0f / m_CharacterAtlasWidth;
@@ -689,10 +692,14 @@ void Renderer::DrawAtlasTile(int column, int row, float x, float y, float halfWi
 void Renderer::DrawTileBatch(const std::vector<AtlasTile>& tiles, float halfWidth, float halfHeight)
 {
     if (tiles.empty() || m_TerrainAtlas == 0 || m_MaterialShader == 0) return;
-    std::vector<float> vertices;
-    vertices.reserve(tiles.size() * 12 * 5);
-    const float glHalfWidth = 2.0f * halfWidth / static_cast<float>(m_WindowSizeX);
-    const float glHalfHeight = 2.0f * halfHeight / static_cast<float>(m_WindowSizeY);
+    std::vector<float>& vertices = m_AtlasTileVertices;
+    vertices.clear();
+    const size_t requiredVertexData = tiles.size() * 12 * 5;
+    if (vertices.capacity() < requiredVertexData) vertices.reserve(requiredVertexData);
+    // A sub-pixel overlap closes rasterization cracks where adjacent diamond tiles
+    // meet while preserving the atlas coordinates and the world-anchored grid.
+    const float glHalfWidth = 2.0f * (halfWidth + 0.65f) / static_cast<float>(m_WindowSizeX);
+    const float glHalfHeight = 2.0f * (halfHeight + 0.4f) / static_cast<float>(m_WindowSizeY);
     for (size_t i = 0; i < tiles.size(); ++i)
     {
         int column = (tiles[i].column % 8 + 8) % 8;
@@ -733,7 +740,7 @@ void Renderer::DrawTileBatch(const std::vector<AtlasTile>& tiles, float halfWidt
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_TerrainAtlas);
     glBindBuffer(GL_ARRAY_BUFFER, m_VBOAtlasTiles);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)), &vertices[0], GL_DYNAMIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)), &vertices[0], GL_STREAM_DRAW);
     const GLint position = glGetAttribLocation(m_MaterialShader, "a_Position");
     const GLint uv = glGetAttribLocation(m_MaterialShader, "a_UV");
     glEnableVertexAttribArray(static_cast<GLuint>(position));
@@ -914,6 +921,11 @@ GLuint Renderer::CreateTextTexture(const std::wstring& text, int* width, int* he
 
 void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y)
 {
+    DrawTextBitmap(text, x, y, static_cast<float>(m_WindowSizeX));
+}
+
+void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y, float maxWidth)
+{
     if (text.empty()) return;
     std::map<std::wstring, CachedTextTexture>::iterator found = m_TextTextures.find(text);
     if (found == m_TextTextures.end())
@@ -925,12 +937,16 @@ void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y)
     }
 
     const CachedTextTexture& cached = found->second;
-    const float centerX = x + cached.width * 0.5f - static_cast<float>(m_WindowSizeX) * 0.5f;
-    const float centerY = y + cached.height * 0.5f - static_cast<float>(m_WindowSizeY) * 0.5f;
+    const float safeMaxWidth = maxWidth > 0.0f ? maxWidth : static_cast<float>(m_WindowSizeX);
+    const float textScale = cached.width > safeMaxWidth ? safeMaxWidth / cached.width : 1.0f;
+    const float drawWidth = cached.width * textScale;
+    const float drawHeight = cached.height * textScale;
+    const float centerX = x + drawWidth * 0.5f - static_cast<float>(m_WindowSizeX) * 0.5f;
+    const float centerY = y + drawHeight * 0.5f - static_cast<float>(m_WindowSizeY) * 0.5f;
     const float uvRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    DrawTexturedQuad(centerX, centerY, cached.width * 0.5f, cached.height * 0.5f,
+    DrawTexturedQuad(centerX, centerY, drawWidth * 0.5f, drawHeight * 0.5f,
         cached.texture, uvRect, 1.0f, 1.0f, 1.0f, 1.0f);
     glDisable(GL_BLEND);
 }
