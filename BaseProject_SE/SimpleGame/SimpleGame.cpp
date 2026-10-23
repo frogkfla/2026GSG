@@ -16,6 +16,9 @@ but WITHOUT ANY WARRANTY.
 #include "Renderer.h"
 
 Renderer *g_Renderer = NULL;
+float g_RectX = 0.0f;
+float g_RectY = 0.0f;
+const float g_RectMoveSpeed = 10.0f;
 
 void RenderScene(void)
 {
@@ -23,7 +26,7 @@ void RenderScene(void)
 	glClearColor(0.0f, 0.3f, 0.3f, 1.0f);
 
 	// Renderer Test
-	g_Renderer->DrawSolidRect(0, 0, 0, 4, 1, 0, 1, 1);
+	g_Renderer->DrawSolidRect(g_RectX, g_RectY, 0, 4, 1, 0, 1, 1);
 
 	glutSwapBuffers();
 }
@@ -45,6 +48,24 @@ void KeyInput(unsigned char key, int x, int y)
 
 void SpecialKeyInput(int key, int x, int y)
 {
+	switch (key)
+	{
+	case GLUT_KEY_LEFT:
+		g_RectX -= g_RectMoveSpeed;
+		break;
+	case GLUT_KEY_RIGHT:
+		g_RectX += g_RectMoveSpeed;
+		break;
+	case GLUT_KEY_UP:
+		g_RectY += g_RectMoveSpeed;
+		break;
+	case GLUT_KEY_DOWN:
+		g_RectY -= g_RectMoveSpeed;
+		break;
+	default:
+		break;
+	}
+
 	RenderScene();
 }
 
