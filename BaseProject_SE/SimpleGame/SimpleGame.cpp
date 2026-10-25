@@ -24,6 +24,10 @@ namespace
     const int kInitialWindowHeight = 640;
     const float kWorldHalfWidth = 4400.0f;
     const float kWorldHalfHeight = 2800.0f;
+    const float kOpenRegionHalfWidth = 1150.0f;
+    const float kOpenRegionHalfHeight = 820.0f;
+    const float kExpandedRegionHalfWidth = 2050.0f;
+    const float kExpandedRegionHalfHeight = 1350.0f;
     const float kPlayerSpeed = 230.0f;
     const float kInteractionRange = 115.0f;
     const float kInvSqrtTwo = 0.70710678f;
@@ -69,6 +73,15 @@ namespace
     bool g_TotoFollowing = true;
     float g_TotoWorldX = -180.0f;
     float g_TotoWorldY = -390.0f;
+    int g_PlayerLevel = 1;
+    int g_Experience = 0;
+    int g_NextLevelExperience = 30;
+    int g_FarmCharmCount = 0;
+    int g_WeaponShardCount = 0;
+    int g_HealingHerbCount = 0;
+    float g_FarmDropNoticeTimer = 0.0f;
+    std::wstring g_ItemNotice;
+    float g_ItemNoticeTimer = 0.0f;
     int g_PlayerDirection = 0; // down, left, right, up
     int g_PlayerAttackDirection = 0;
     int g_MonsterHealth = 3;
@@ -84,8 +97,15 @@ namespace
     const WorldPoint kCompass = { -430.0f, -45.0f };
     const WorldPoint kMole = { -180.0f, -390.0f };
     const WorldPoint kFarm = { 55.0f, -170.0f };
+    const float kFarmHalfWidth = 172.0f;
+    const float kFarmHalfHeight = 118.0f;
+    bool g_TilledPlots[3][3] = {};
+    bool g_PlantedPlots[3][3] = {};
+    float g_PlotGrowth[3][3] = {};
+    struct WorldDrop { bool active; int type; WorldPoint position; };
+    WorldDrop g_WorldDrops[12] = {};
     const WorldPoint kMonster = { 335.0f, 15.0f };
-    const WorldPoint kSluice = { 570.0f, 185.0f };
+    const WorldPoint kSluice = { 500.0f, -100.0f };
     const WorldPoint kBackdropCenter = { -96.0f, 41.0f };
     const WorldPoint kStartingCamp = { -475.0f, -130.0f };
 
@@ -105,6 +125,228 @@ namespace
     float ClampUnit(float value)
     {
         return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+    }
+
+    float MaxFloat(float a, float b) { return a > b ? a : b; }
+    float MinFloat(float a, float b) { return a < b ? a : b; }
+    float ClampFloat(float value, float low, float high)
+    {
+        return value < low ? low : (value > high ? high : value);
+    }
+
+    void AddExperience(int amount)
+    {
+        if (amount <= 0 || g_PlayerLevel >= 3) return;
+        g_Experience += amount;
+        while (g_PlayerLevel < 3 && g_Experience >= g_NextLevelExperience)
+        {
+            g_Experience -= g_NextLevelExperience;
+            ++g_PlayerLevel;
+            g_NextLevelExperience = 85;
+            g_ItemNotice = g_PlayerLevel == 2 ? L"레벨 2 달성 · 밭 관리가 익숙해졌습니다" : L"레벨 3 달성 · 수문 지역 진입 조건 달성";
+            g_ItemNoticeTimer = 5.0f;
+        }
+    }
+
+    void SpawnDrop(int type, float x, float y)
+    {
+        for (int i = 0; i < 12; ++i)
+        {
+            if (g_WorldDrops[i].active) continue;
+            g_WorldDrops[i].active = true;
+            g_WorldDrops[i].type = type;
+            g_WorldDrops[i].position.x = x;
+            g_WorldDrops[i].position.y = y;
+            return;
+        }
+    }
+
+    void CollectDrop(int type)
+    {
+        if (type == 0)
+        {
+            ++g_FarmCharmCount;
+            g_ItemNotice = L"퇴비 부적 획득 · 작물 성장 시간 단축";
+        }
+        else if (type == 1)
+        {
+            ++g_WeaponShardCount;
+            g_ItemNotice = L"뿌리 파편 획득 · 무기 공격력 강화";
+        }
+        else
+        {
+            ++g_HealingHerbCount;
+            g_ItemNotice = L"회복 약초 획득 · H 키로 사용";
+        }
+        g_ItemNoticeTimer = 4.0f;
+    }
+
+    void WorldToFarmScreen(float x, float y, float* sx, float* sy)
+    {
+        const float dx = x - kFarm.x, dy = y - kFarm.y;
+        *sx = (dx - dy) * kInvSqrtTwo;
+        *sy = (dx + dy) * kInvSqrtTwo;
+    }
+
+    WorldPoint FarmScreenToWorld(float x, float y)
+    {
+        WorldPoint point = { kFarm.x + (x + y) * kInvSqrtTwo, kFarm.y + (y - x) * kInvSqrtTwo };
+        return point;
+    }
+
+    bool IsInsideFarm(float x, float y)
+    {
+        float screenX, screenY;
+        WorldToFarmScreen(x, y, &screenX, &screenY);
+        return std::abs(screenX) <= kFarmHalfWidth && std::abs(screenY) <= kFarmHalfHeight;
+    }
+
+    WorldPoint MapScreenToWorld(float screenX, float screenY)
+    {
+        WorldPoint point = {
+            kBackdropCenter.x + (screenX + screenY) * kInvSqrtTwo,
+            kBackdropCenter.y + (screenY - screenX) * kInvSqrtTwo
+        };
+        return point;
+    }
+
+    void DrawFrontierRubble()
+    {
+        const float halfWidth = g_WaterFlowing ? kExpandedRegionHalfWidth : kOpenRegionHalfWidth;
+        const float halfHeight = g_WaterFlowing ? kExpandedRegionHalfHeight : kOpenRegionHalfHeight;
+        const float spacing = 95.0f;
+        const int columns = static_cast<int>((halfWidth * 2.0f) / spacing);
+        const int rows = static_cast<int>((halfHeight * 2.0f) / spacing);
+        for (int i = 0; i <= columns; ++i)
+        {
+            const float x = -halfWidth + spacing * i;
+            const WorldPoint top = MapScreenToWorld(x, -halfHeight);
+            const WorldPoint bottom = MapScreenToWorld(x, halfHeight);
+            float sx, sy;
+            WorldToScreen(top.x, top.y, &sx, &sy);
+            g_Renderer->DrawSolidRectSized(sx, sy, 46.0f, 24.0f, 0.25f, 0.22f, 0.17f, 1.0f);
+            g_Renderer->DrawEllipse(sx, sy + 16.0f, 46.0f, 12.0f, 0.38f, 0.34f, 0.27f, 1.0f);
+            WorldToScreen(bottom.x, bottom.y, &sx, &sy);
+            g_Renderer->DrawSolidRectSized(sx, sy, 46.0f, 24.0f, 0.25f, 0.22f, 0.17f, 1.0f);
+            g_Renderer->DrawEllipse(sx, sy + 16.0f, 46.0f, 12.0f, 0.38f, 0.34f, 0.27f, 1.0f);
+        }
+        for (int i = 0; i <= rows; ++i)
+        {
+            const float y = -halfHeight + spacing * i;
+            const WorldPoint left = MapScreenToWorld(-halfWidth, y);
+            const WorldPoint right = MapScreenToWorld(halfWidth, y);
+            float sx, sy;
+            WorldToScreen(left.x, left.y, &sx, &sy);
+            g_Renderer->DrawSolidRectSized(sx, sy, 46.0f, 24.0f, 0.25f, 0.22f, 0.17f, 1.0f);
+            g_Renderer->DrawEllipse(sx, sy + 16.0f, 46.0f, 12.0f, 0.38f, 0.34f, 0.27f, 1.0f);
+            WorldToScreen(right.x, right.y, &sx, &sy);
+            g_Renderer->DrawSolidRectSized(sx, sy, 46.0f, 24.0f, 0.25f, 0.22f, 0.17f, 1.0f);
+            g_Renderer->DrawEllipse(sx, sy + 16.0f, 46.0f, 12.0f, 0.38f, 0.34f, 0.27f, 1.0f);
+        }
+    }
+
+    void DrawFarm()
+    {
+        float sx, sy;
+        WorldToScreen(kFarm.x, kFarm.y, &sx, &sy);
+        g_Renderer->DrawShadow(sx, sy - 4.0f, 155.0f, 105.0f, 0.62f);
+        g_Renderer->DrawSolidRectSized(sx, sy, 142.0f, 92.0f, 0.20f, 0.12f, 0.075f, 0.98f);
+        for (int row = 0; row < 3; ++row)
+        {
+            const float plotY = (row - 1) * 52.0f;
+            for (int column = 0; column < 3; ++column)
+            {
+                const float plotX = (column - 1) * 82.0f;
+                float plotSX, plotSY;
+                const WorldPoint plot = FarmScreenToWorld(plotX, plotY);
+                WorldToScreen(plot.x, plot.y, &plotSX, &plotSY);
+                const bool planted = g_PlantedPlots[row][column];
+                const bool tilled = g_TilledPlots[row][column];
+                const float maturity = planted ? ClampUnit(g_PlotGrowth[row][column] /
+                    MaxFloat(1.8f, 5.0f - 0.65f * g_FarmCharmCount)) : 0.0f;
+                g_Renderer->DrawSolidRectSized(plotSX, plotSY, 29.0f, 16.0f,
+                    planted ? 0.21f : (tilled ? 0.27f : 0.34f), planted ? 0.27f : 0.20f, 0.12f, 1.0f);
+                g_Renderer->DrawSolidRectSized(plotSX, plotSY - 15.0f, 29.0f, 2.0f, 0.55f, 0.42f, 0.24f, 1.0f);
+                if (planted)
+                {
+                    for (int sprout = -1; sprout <= 1; ++sprout)
+                    {
+                        const float cropX = plotSX + sprout * 14.0f;
+                        const float sway = std::sin(g_SceneTime * 2.0f + sprout + row) * 2.0f;
+                        const float plantHeight = 4.0f + maturity * 8.0f;
+                        g_Renderer->DrawSolidRectSized(cropX, plotSY + 2.0f + plantHeight * 0.5f + sway,
+                            2.0f, plantHeight * 0.5f, 0.22f, 0.48f, 0.22f, 1.0f);
+                        if (maturity > 0.3f)
+                        {
+                            const float leafSize = 2.0f + maturity * 4.0f;
+                            g_Renderer->DrawEllipse(cropX - leafSize, plotSY + 4.0f + plantHeight + sway,
+                                leafSize, 2.0f + maturity * 1.5f, 0.43f, 0.64f, 0.28f, 1.0f);
+                            g_Renderer->DrawEllipse(cropX + leafSize, plotSY + 7.0f + plantHeight + sway,
+                                leafSize, 2.0f + maturity * 1.5f, 0.52f, 0.72f, 0.32f, 1.0f);
+                        }
+                        if (maturity >= 1.0f)
+                            g_Renderer->DrawEllipse(cropX, plotSY + 11.0f + plantHeight, 3.0f, 3.0f, 0.92f, 0.75f, 0.25f, 1.0f);
+                    }
+                }
+            }
+        }
+        const float labelX = sx + g_WindowWidth * 0.5f - 72.0f;
+        const float labelY = g_WindowHeight * 0.5f - sy - kFarmHalfHeight - 44.0f;
+        g_Renderer->DrawHudText(L"경작지 · F 경작/수확", labelX, labelY, 150.0f);
+    }
+
+    void DrawFrontierFog()
+    {
+        const float viewHalfWidth = g_WindowWidth * 0.5f;
+        const float viewHalfHeight = g_WindowHeight * 0.5f;
+        const float backdropHalfWidth = g_WaterFlowing ? kExpandedRegionHalfWidth : 1350.0f;
+        const float backdropHalfHeight = g_WaterFlowing ? kExpandedRegionHalfHeight : 900.0f;
+        const float cameraOffsetX = g_PlayerX - kBackdropCenter.x;
+        const float cameraOffsetY = g_PlayerY - kBackdropCenter.y;
+        const float cameraScreenX = (cameraOffsetX - cameraOffsetY) * kInvSqrtTwo;
+        const float cameraScreenY = (cameraOffsetX + cameraOffsetY) * kInvSqrtTwo;
+        const float sceneHalfExtentX = backdropHalfWidth;
+        const float sceneHalfExtentY = backdropHalfHeight;
+        const float edgeX = sceneHalfExtentX - std::abs(cameraScreenX);
+        const float edgeY = sceneHalfExtentY - std::abs(cameraScreenY);
+        const float leftExtent = cameraScreenX < 0.0f ? MinFloat(viewHalfWidth, MaxFloat(0.0f, viewHalfWidth - edgeX)) : 0.0f;
+        const float rightExtent = cameraScreenX > 0.0f ? MinFloat(viewHalfWidth, MaxFloat(0.0f, viewHalfWidth - edgeX)) : 0.0f;
+        const float topExtent = cameraScreenY > 0.0f ? MinFloat(viewHalfHeight, MaxFloat(0.0f, viewHalfHeight - edgeY)) : 0.0f;
+        const float bottomExtent = cameraScreenY < 0.0f ? MinFloat(viewHalfHeight, MaxFloat(0.0f, viewHalfHeight - edgeY)) : 0.0f;
+        // Continuous, layered fog curtain: soft wisps plus a low-contrast veil over locked land.
+        if (leftExtent > 0.0f)
+        {
+            g_Renderer->DrawSolidRectSized(-viewHalfWidth + leftExtent * 0.5f, 0.0f,
+                leftExtent * 0.5f, viewHalfHeight, 0.38f, 0.48f, 0.50f, 0.18f);
+            for (int i = 0; i < 6; ++i)
+            {
+                const float x = -viewHalfWidth + leftExtent + 8.0f + 18.0f * std::sin(g_SceneTime * 0.45f + i * 2.1f);
+                const float y = -viewHalfHeight + 45.0f + i * (g_WindowHeight - 90.0f) / 5.0f;
+                const float phase = 0.5f + 0.5f * std::sin(g_SceneTime * 0.55f + i * 1.8f);
+                g_Renderer->DrawFrontierFog(x, y, 126.0f, 45.0f + 12.0f * phase, 0.31f, g_SceneTime * 0.012f, 1.5708f);
+            }
+        }
+        if (rightExtent > 0.0f)
+        {
+            g_Renderer->DrawSolidRectSized(viewHalfWidth - rightExtent * 0.5f, 0.0f, rightExtent * 0.5f, viewHalfHeight, 0.38f, 0.48f, 0.50f, 0.18f);
+            for (int i = 0; i < 6; ++i)
+                g_Renderer->DrawFrontierFog(viewHalfWidth - rightExtent - 8.0f, -viewHalfHeight + 45.0f + i * (g_WindowHeight - 90.0f) / 5.0f,
+                    126.0f, 52.0f, 0.34f, -g_SceneTime * 0.01f, 1.5708f);
+        }
+        if (topExtent > 0.0f)
+        {
+            g_Renderer->DrawSolidRectSized(0.0f, viewHalfHeight - topExtent * 0.5f, viewHalfWidth, topExtent * 0.5f, 0.38f, 0.48f, 0.50f, 0.18f);
+            for (int i = 0; i < 8; ++i)
+                g_Renderer->DrawFrontierFog(-viewHalfWidth + i * g_WindowWidth / 7.0f, viewHalfHeight - topExtent - 8.0f,
+                    98.0f, 52.0f, 0.32f, g_SceneTime * 0.01f);
+        }
+        if (bottomExtent > 0.0f)
+        {
+            g_Renderer->DrawSolidRectSized(0.0f, -viewHalfHeight + bottomExtent * 0.5f, viewHalfWidth, bottomExtent * 0.5f, 0.38f, 0.48f, 0.50f, 0.18f);
+            for (int i = 0; i < 8; ++i)
+                g_Renderer->DrawFrontierFog(-viewHalfWidth + i * g_WindowWidth / 7.0f, -viewHalfHeight + bottomExtent + 8.0f,
+                    98.0f, 52.0f, 0.32f, -g_SceneTime * 0.01f);
+        }
     }
 
     void GetMonsterWorldPosition(float* x, float* y)
@@ -151,7 +393,10 @@ namespace
     {
         float sx, sy;
         WorldToScreen(kBackdropCenter.x, kBackdropCenter.y, &sx, &sy);
-        g_Renderer->DrawBackdrop(sx, sy, 1350.0f, 900.0f);
+        const float worldBackdropHalfWidth = g_WaterFlowing ? kExpandedRegionHalfWidth : 1350.0f;
+        const float worldBackdropHalfHeight = g_WaterFlowing ? kExpandedRegionHalfHeight : 900.0f;
+        g_Renderer->DrawBackdrop(sx, sy, worldBackdropHalfWidth, worldBackdropHalfHeight);
+        DrawFrontierRubble();
 
         WorldToScreen(-630.0f, 30.0f, &sx, &sy);
         g_Renderer->DrawShadow(sx, sy - 25.0f, 100.0f, 27.0f, 0.62f);
@@ -161,6 +406,24 @@ namespace
         g_Renderer->DrawShadow(sx, sy - 12.0f, 44.0f, 18.0f, 0.70f);
         g_Renderer->DrawProp(0, g_CompassAwake ? 2 : 0, sx, sy + 15.0f, 43.0f, 52.0f);
         if (g_CompassAwake) g_Renderer->AddPointLight(sx, sy + 15.0f, 220.0f, 1.0f, 0.55f, 0.20f, 0.52f);
+
+        DrawFarm();
+
+        for (int i = 0; i < 12; ++i)
+        {
+            if (!g_WorldDrops[i].active) continue;
+            WorldToScreen(g_WorldDrops[i].position.x, g_WorldDrops[i].position.y, &sx, &sy);
+            g_Renderer->DrawShadow(sx, sy - 9.0f, 15.0f, 6.0f, 0.55f);
+            if (g_WorldDrops[i].type == 0)
+                g_Renderer->DrawEllipse(sx, sy + 9.0f, 10.0f, 9.0f, 0.73f, 0.50f, 0.22f, 1.0f);
+            else if (g_WorldDrops[i].type == 1)
+            {
+                g_Renderer->DrawSolidRectSized(sx, sy + 9.0f, 5.0f, 12.0f, 0.32f, 0.72f, 0.66f, 1.0f);
+                g_Renderer->DrawEllipse(sx, sy + 9.0f, 4.0f, 8.0f, 0.80f, 0.95f, 0.72f, 1.0f);
+            }
+            else
+                g_Renderer->DrawEllipse(sx, sy + 9.0f, 9.0f, 8.0f, 0.75f, 0.22f, 0.20f, 1.0f);
+        }
 
         if (!g_MoleRescued)
         {
@@ -203,8 +466,9 @@ namespace
             if (g_MonsterHitTimer > 0.0f)
                 g_Renderer->AddPointLight(sx, sy + 38.0f, 125.0f, 1.0f, 0.54f, 0.20f, g_MonsterHitTimer * 2.6f);
             g_Renderer->DrawSolidRectSized(sx, sy + 96.0f, 31.0f, 4.0f, 0.20f, 0.08f, 0.06f, 0.92f);
-            g_Renderer->DrawSolidRectSized(sx - 31.0f + 62.0f * g_MonsterHealth / 3.0f, sy + 96.0f,
-                62.0f * g_MonsterHealth / 3.0f, 3.0f, 0.76f, 0.23f, 0.10f, 0.95f);
+            const float monsterHealthRatio = ClampUnit(g_MonsterHealth / 3.0f);
+            g_Renderer->DrawSolidRectSized(sx - 31.0f + 62.0f * monsterHealthRatio, sy + 96.0f,
+                62.0f * monsterHealthRatio, 3.0f, 0.76f, 0.23f, 0.10f, 0.95f);
         }
 
         if (g_MonsterImpactTimer > 0.0f)
@@ -307,44 +571,43 @@ namespace
         case 1: return L"[G] 토토 돕기";
         case 2: return L"[F] 밭에 씨앗 심기";
         case 3: return L"[스페이스] 뿌리 농기구 베기로 마물 처치";
-        case 4: return L"[G] 수문을 열어 물길 복구";
+        case 4: return g_PlayerLevel < 3
+            ? L"밭과 전투로 레벨 3 달성 · 수문 지역 해금"
+            : L"[G] 수문을 열어 다음 지역으로 이동";
         default: return L"물길 복구 완료 · 안개숲으로 향하세요";
         }
     }
 
     std::wstring ControlHint()
     {
-        std::wstring hint = L"WASD 이동";
-        if (g_QuestStep == 0 || g_QuestStep == 1 || g_QuestStep == 4 || g_QuestStep == 5)
-            hint += L"    G 조사·대화";
-        if (g_QuestStep == 2) hint += L"    F 씨앗 심기";
-        if (g_QuestStep == 3) hint += L"    스페이스 뿌리베기 · 움직여 가시 돌진 회피";
-        if (g_QuestStep == 3 && g_MoleRescued) hint += L"    토토 굴파기 급습";
-        if (g_MoleRescued) hint += L"    Q 토토 대기·합류";
-        hint += L"    ESC 나가기";
+        std::wstring hint = L"WASD 이동 · G 조사 · F 경작/수확 · Space 공격 · H 회복";
+        if (g_MoleRescued) hint += L" · Q 토토 대기/합류";
         return hint;
     }
 
     void DrawHud()
     {
-        g_Renderer->DrawUiPanel(0.0f, g_WindowHeight * 0.5f - 90.0f,
-            g_WindowWidth * 0.5f - 10.0f, 90.0f);
-        g_Renderer->DrawUiPanel(0.0f, -g_WindowHeight * 0.5f + 37.0f,
-            g_WindowWidth * 0.5f - 10.0f, 36.0f);
-        const float textMaxWidth = g_WindowWidth - 72.0f;
-        g_Renderer->DrawTextBitmap(L"생명의 경작자  ·  잿바람 변경지", 22.0f, g_WindowHeight - 39.0f, textMaxWidth);
-        g_Renderer->DrawTextBitmap(QuestObjective(), 22.0f, g_WindowHeight - 72.0f, textMaxWidth);
-        g_Renderer->DrawTextBitmap(ControlHint(), 22.0f, 20.0f, textMaxWidth);
-        g_Renderer->DrawTextBitmap(!g_MoleRescued ? L"토토를 찾아보세요" : (g_TotoFollowing ? L"토토 · 동행 중" : L"토토 · 대기 중"),
-            22.0f, g_WindowHeight - 105.0f, textMaxWidth);
+        const float panelWidth = g_WindowWidth * 0.52f;
+        const float textMaxWidth = panelWidth - 56.0f;
+        g_Renderer->DrawHudPanel(12.0f, 10.0f, panelWidth, 132.0f);
+        g_Renderer->DrawHudPanel(12.0f, g_WindowHeight - 101.0f, panelWidth, 88.0f);
+        g_Renderer->DrawHudText(L"생명의 경작자 · 잿바람 변경지", 30.0f, 27.0f, textMaxWidth);
+        g_Renderer->DrawHudText(QuestObjective(), 30.0f, 51.0f, textMaxWidth);
+        g_Renderer->DrawHudText(ControlHint(), 30.0f, g_WindowHeight - 94.0f, textMaxWidth);
         std::wstringstream status;
         status << L"생명력 " << static_cast<int>(g_PlayerHealth) << L" / 5";
         if (g_QuestStep == 3 && g_MonsterAttackState == MonsterTelegraph)
-            status << L"   가시 마물이 돌진을 준비합니다 · 옆으로 피하세요";
+            status << L" · 돌진! 옆으로 피하세요";
         else if (g_RespawnMessageTimer > 0.0f)
-            status << L"   야영지에서 정신을 차렸습니다";
-        g_Renderer->DrawTextBitmap(status.str(), 22.0f, g_WindowHeight - 138.0f, textMaxWidth);
-        if (g_QuestStep == 5) g_Renderer->DrawTextBitmap(L"지역 회복 완료", g_WindowWidth - 190.0f, g_WindowHeight - 39.0f);
+            status << L" · 야영지에서 회복";
+        status << (g_MoleRescued ? (g_TotoFollowing ? L" · 토토 동행" : L" · 토토 대기") : L" · 토토를 찾아보세요");
+        g_Renderer->DrawHudText(status.str(), 30.0f, 75.0f, textMaxWidth);
+        std::wstringstream progress;
+        progress << L"레벨 " << g_PlayerLevel << L" · 경험치 " << g_Experience << L" / " << g_NextLevelExperience;
+        progress << L" · 경작 부적 " << g_FarmCharmCount << L" · 무기 파편 " << g_WeaponShardCount << L" · 약초 " << g_HealingHerbCount;
+        g_Renderer->DrawHudText(progress.str(), 30.0f, 99.0f, textMaxWidth);
+        if (g_ItemNoticeTimer > 0.0f)
+                g_Renderer->DrawHudText(g_ItemNotice, 30.0f, g_WindowHeight - 70.0f, textMaxWidth);
     }
 
     void Interact()
@@ -360,16 +623,56 @@ namespace
         }
         else if (g_QuestStep == 4 && Distance(g_PlayerX, g_PlayerY, kSluice.x, kSluice.y) < kInteractionRange + 30.0f)
         {
+            if (g_PlayerLevel < 3)
+            {
+                g_ItemNotice = L"수문 장치가 반응하지 않습니다 · 레벨 3 필요";
+                g_ItemNoticeTimer = 3.5f;
+                return;
+            }
             g_WaterFlowing = true; g_QuestStep = 5;
+            g_ItemNotice = L"레벨 3 달성 · 안개숲 길이 열렸습니다!";
+            g_ItemNoticeTimer = 5.0f;
         }
     }
 
     void PlantSeed()
     {
-        if (g_QuestStep == 2 && Distance(g_PlayerX, g_PlayerY, kFarm.x, kFarm.y) < kInteractionRange + 25.0f)
+        if (!IsInsideFarm(g_PlayerX, g_PlayerY)) return;
+        float farmX, farmY;
+        WorldToFarmScreen(g_PlayerX, g_PlayerY, &farmX, &farmY);
+        const int column = static_cast<int>(std::round(farmX / 82.0f)) + 1;
+        const int row = static_cast<int>(std::round(farmY / 52.0f)) + 1;
+        if (row >= 0 && row < 3 && column >= 0 && column < 3)
         {
-            g_SeedPlanted = true;
-            g_QuestStep = 3;
+            if (!g_PlantedPlots[row][column])
+            {
+                g_TilledPlots[row][column] = true;
+                g_PlantedPlots[row][column] = true;
+                g_PlotGrowth[row][column] = 0.0f;
+                g_SeedPlanted = true;
+                AddExperience(5);
+                if (g_QuestStep == 2) g_QuestStep = 3;
+                g_ItemNotice = L"씨앗을 심었습니다 · 작물이 자라면 F로 수확";
+                g_ItemNoticeTimer = 2.5f;
+            }
+            else
+            {
+                const float growTime = MaxFloat(1.8f, 5.0f - 0.65f * g_FarmCharmCount);
+                if (g_PlotGrowth[row][column] < growTime)
+                {
+                    g_ItemNotice = L"작물이 자라는 중입니다";
+                    g_ItemNoticeTimer = 1.5f;
+                    return;
+                }
+                g_PlantedPlots[row][column] = false;
+                g_PlotGrowth[row][column] = 0.0f;
+                AddExperience(15);
+                g_ItemNotice = L"작물 수확 · 경험치 +15";
+                g_ItemNoticeTimer = 2.5f;
+                const float roll = std::sin(g_SceneTime * 13.7f + row * 4.1f + column * 9.3f) * 0.5f + 0.5f;
+                if (roll < 0.34f) SpawnDrop(0, g_PlayerX + 95.0f, g_PlayerY - 35.0f);
+                else if (roll < 0.52f) SpawnDrop(2, g_PlayerX + 95.0f, g_PlayerY - 35.0f);
+            }
         }
     }
 
@@ -390,13 +693,18 @@ namespace
     void DamageMonster(float x, float y)
     {
         if (g_QuestStep != 3 || g_MonsterDefeated) return;
-        --g_MonsterHealth;
+        const int damage = 1 + (g_WeaponShardCount > 0 ? 1 : 0);
+        g_MonsterHealth -= damage;
+        AddExperience(6);
         g_MonsterHitTimer = 0.22f;
         g_MonsterImpactTimer = 0.22f;
         g_MonsterImpactPoint.x = x;
         g_MonsterImpactPoint.y = y;
         if (g_MonsterHealth <= 0)
         {
+            AddExperience(30);
+            SpawnDrop(1, x + 92.0f, y + 30.0f);
+            SpawnDrop(2, x - 92.0f, y - 30.0f);
             g_MonsterDefeated = true;
             g_MonsterAttackState = MonsterDefeated;
             g_QuestStep = 4;
@@ -432,7 +740,7 @@ namespace
 
     void Attack()
     {
-        if (g_QuestStep != 3 || g_PlayerAttackCooldown > 0.0f || g_PlayerHitFlash > 0.25f) return;
+        if (g_PlayerAttackCooldown > 0.0f || g_PlayerHitFlash > 0.25f) return;
         g_PlayerAttackFacingX = g_FacingX;
         g_PlayerAttackFacingY = g_FacingY;
         g_PlayerAttackDirection = g_PlayerDirection;
@@ -441,7 +749,7 @@ namespace
         g_AttackFlash = 0.24f;
         float monsterX, monsterY;
         GetMonsterWorldPosition(&monsterX, &monsterY);
-        if (IsInFrontArc(monsterX, monsterY, 172.0f, 92.0f,
+        if (g_QuestStep == 3 && IsInFrontArc(monsterX, monsterY, 172.0f, 92.0f,
             g_PlayerAttackFacingX, g_PlayerAttackFacingY))
             DamageMonster(monsterX, monsterY);
     }
@@ -552,6 +860,7 @@ namespace
         g_LastUpdateTime = now;
         if (dt > 0.05f) dt = 0.05f;
         g_SceneTime += dt;
+        if (g_ItemNoticeTimer > 0.0f) g_ItemNoticeTimer -= dt;
         UpdateCombat(dt);
 
         float sx = 0.0f, sy = 0.0f;
@@ -570,10 +879,37 @@ namespace
             if (std::abs(sx) > std::abs(sy)) g_PlayerDirection = sx < 0.0f ? 1 : 2;
             else g_PlayerDirection = sy < 0.0f ? 0 : 3;
         }
-        if (g_PlayerX < -kWorldHalfWidth) g_PlayerX = -kWorldHalfWidth;
-        if (g_PlayerX > kWorldHalfWidth) g_PlayerX = kWorldHalfWidth;
-        if (g_PlayerY < -kWorldHalfHeight) g_PlayerY = -kWorldHalfHeight;
-        if (g_PlayerY > kWorldHalfHeight) g_PlayerY = kWorldHalfHeight;
+        const float backdropHalfWidth = g_WaterFlowing ? kExpandedRegionHalfWidth : kOpenRegionHalfWidth;
+        const float backdropHalfHeight = g_WaterFlowing ? kExpandedRegionHalfHeight : kOpenRegionHalfHeight;
+        const float cameraMarginX = g_WindowWidth * 0.5f - 80.0f;
+        const float cameraMarginY = g_WindowHeight * 0.5f - 80.0f;
+        const float worldLimitX = MaxFloat(0.0f, backdropHalfWidth - cameraMarginX);
+        const float worldLimitY = MaxFloat(0.0f, backdropHalfHeight - cameraMarginY);
+        const float relativeX = g_PlayerX - kBackdropCenter.x;
+        const float relativeY = g_PlayerY - kBackdropCenter.y;
+        const float cameraX = (relativeX - relativeY) * kInvSqrtTwo;
+        const float cameraY = (relativeX + relativeY) * kInvSqrtTwo;
+        const float clampedX = ClampFloat(cameraX, -worldLimitX, worldLimitX);
+        const float clampedY = ClampFloat(cameraY, -worldLimitY, worldLimitY);
+        if (clampedX != cameraX || clampedY != cameraY)
+        {
+            g_PlayerX = kBackdropCenter.x + (clampedX + clampedY) * kInvSqrtTwo;
+            g_PlayerY = kBackdropCenter.y + (clampedY - clampedX) * kInvSqrtTwo;
+        }
+        const float growTime = MaxFloat(1.8f, 5.0f - 0.65f * g_FarmCharmCount);
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                if (g_PlantedPlots[row][column] && g_PlotGrowth[row][column] < growTime)
+                    g_PlotGrowth[row][column] = MinFloat(growTime, g_PlotGrowth[row][column] + dt);
+        for (int i = 0; i < 12; ++i)
+        {
+            if (g_WorldDrops[i].active && Distance(g_PlayerX, g_PlayerY,
+                g_WorldDrops[i].position.x, g_WorldDrops[i].position.y) < 78.0f)
+            {
+                CollectDrop(g_WorldDrops[i].type);
+                g_WorldDrops[i].active = false;
+            }
+        }
         glutPostRedisplay();
         glutTimerFunc(16, Update, 0);
     }
@@ -589,6 +925,7 @@ namespace
         g_Renderer->BeginFrame(0.16f, 0.13f, 0.10f);
         DrawWorld();
         g_Renderer->Present(g_SceneTime);
+        DrawFrontierFog();
         DrawHud();
         glutSwapBuffers();
     }
@@ -601,6 +938,13 @@ namespace
         if (!wasDown && (key == 'g' || key == 'G')) Interact();
         if (!wasDown && (key == 'f' || key == 'F')) PlantSeed();
         if (!wasDown && (key == 'q' || key == 'Q')) ToggleTotoFollow();
+        if (!wasDown && (key == 'h' || key == 'H') && g_HealingHerbCount > 0 && g_PlayerHealth < 5.0f)
+        {
+            --g_HealingHerbCount;
+            g_PlayerHealth = MinFloat(5.0f, g_PlayerHealth + 2.0f);
+            g_ItemNotice = L"회복 약초를 사용했습니다 · 생명력 +2";
+            g_ItemNoticeTimer = 2.5f;
+        }
         if (!wasDown && key == ' ') Attack();
         glutPostRedisplay();
     }

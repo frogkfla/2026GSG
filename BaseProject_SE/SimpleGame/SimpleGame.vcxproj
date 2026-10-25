@@ -176,14 +176,6 @@
     <None Include="Shaders\PostProcess.vs" />
     <None Include="Shaders\SolidRect.fs" />
     <None Include="Shaders\SolidRect.vs" />
-    <None Include="Assets\CharacterSprites.png" />
-    <None Include="Assets\FantasyPanel.png" />
-    <None Include="Assets\FrontierProps.png" />
-    <None Include="Assets\RootSlash.png" />
-    <None Include="Assets\ThornCharge.png" />
-    <None Include="Assets\TotoSoilBurst.png" />
-    <None Include="Assets\WastelandTiles.png" />
-    <None Include="Assets\WastelandBackdrop.png" />
   </ItemGroup>
   <ItemGroup>
     <RendererShader Include="Shaders\Material.fs" />
@@ -193,22 +185,10 @@
     <RendererShader Include="Shaders\SolidRect.fs" />
     <RendererShader Include="Shaders\SolidRect.vs" />
   </ItemGroup>
-  <ItemGroup>
-    <GameAsset Include="Assets\CharacterSprites.png" />
-    <GameAsset Include="Assets\FantasyPanel.png" />
-    <GameAsset Include="Assets\FrontierProps.png" />
-    <GameAsset Include="Assets\RootSlash.png" />
-    <GameAsset Include="Assets\ThornCharge.png" />
-    <GameAsset Include="Assets\TotoSoilBurst.png" />
-    <GameAsset Include="Assets\WastelandTiles.png" />
-    <GameAsset Include="Assets\WastelandBackdrop.png" />
-  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="CopyRendererShaders" AfterTargets="Build">
     <MakeDir Directories="$(OutDir)Shaders" />
     <Copy SourceFiles="@(RendererShader)" DestinationFolder="$(OutDir)Shaders" SkipUnchangedFiles="true" />
-    <MakeDir Directories="$(OutDir)Assets" />
-    <Copy SourceFiles="@(GameAsset)" DestinationFolder="$(OutDir)Assets" SkipUnchangedFiles="true" />
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
