@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Dependencies\glew.h"
+#include "ModelAssetLoader.h"
 
 class Renderer
 {
@@ -16,6 +17,10 @@ public:
 	~Renderer();
 
 	bool IsInitialized();
+	bool LoadModelAssets(const std::string& catalogPath);
+	const ModelAssets::ModelAsset* GetModelAsset(const std::string& id) const;
+	std::size_t GetModelAssetCount() const;
+	unsigned int GetDrawCallsThisFrame() const;
 	void Resize(int windowSizeX, int windowSizeY);
 	void BeginFrame(float clearR, float clearG, float clearB);
 	void Present(float timeSeconds);
@@ -23,12 +28,14 @@ public:
 	void DrawSolidRect(float x, float y, float z, float size, float r, float g, float b, float a);
 	void DrawSolidRectSized(float x, float y, float halfWidth, float halfHeight, float r, float g, float b, float a);
 	void DrawMaterialRect(float x, float y, float halfWidth, float halfHeight, int material, float repeatX, float repeatY);
-	void DrawCharacter(int type, int direction, int frame, float x, float y, float halfWidth, float halfHeight);
+	void DrawCharacter(int type, int direction, int frame, float x, float y, float halfWidth, float halfHeight,
+		float animationPhase = 0.0f, bool moving = false, bool attacking = false);
 	void DrawBackdrop(float x, float y, float halfWidth, float halfHeight);
 	void DrawCombatEffect(int effect, float x, float y, float halfWidth, float halfHeight,
 		float rotationRadians, float opacity, float tintR = 1.0f, float tintG = 1.0f, float tintB = 1.0f);
 	void DrawFrontierFog(float x, float y, float halfWidth, float halfHeight, float opacity, float drift, float rotationRadians = 0.0f);
-	void DrawProp(int row, int column, float x, float y, float halfWidth, float halfHeight);
+	void DrawProp(int row, int column, float x, float y, float halfWidth, float halfHeight,
+		float animationPhase = 0.0f, float facing = 1.0f, bool attacking = false, bool moving = false);
 	void DrawShadow(float x, float y, float halfWidth, float halfHeight, float opacity);
 	void DrawUiPanel(float x, float y, float halfWidth, float halfHeight);
 	void DrawHudPanel(float left, float top, float width, float height);
@@ -43,6 +50,7 @@ private:
 	GLuint CompileShaders(const char* filenameVS, const char* filenameFS);
 	void CreateMeshCache();
 	void CacheMesh(const std::string& key, const std::vector<float>& vertices, GLenum primitive, GLsizei vertexCount);
+	void IssueDrawCall(GLenum primitive, GLint first, GLsizei count);
 	void CreateMaterialTextures();
 	void CreateRenderTarget();
 	void GetGLPosition(float x, float y, float *newX, float *newY);
@@ -60,6 +68,7 @@ private:
 	};
 
 	bool m_Initialized = false;
+	unsigned int m_DrawCallsThisFrame = 0;
 	
 	unsigned int m_WindowSizeX = 0;
 	unsigned int m_WindowSizeY = 0;
@@ -81,5 +90,6 @@ private:
 	struct SceneLight { float x; float y; float radius; float r; float g; float b; float intensity; };
 	std::vector<SceneLight> m_SceneLights;
 	std::map<std::wstring, CachedTextTexture> m_TextTextures;
+	ModelAssets::ModelAssetLoader m_ModelAssetLoader;
 };
 

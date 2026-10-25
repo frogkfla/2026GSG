@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 2,
+  "coordinateSystem": {
+    "up": "Z",
+    "front": "-Y",
+    "unit": "meter"
+  },
+  "humanoidRig": {
+    "armature": "RIG_NPC_MODULAR",
+    "meshNames": [
+      "NPC_BODY_MALE_BASE",
+      "NPC_BODY_FEMALE_BASE",
+      "NPC_HAIR_SHORT_BROWN",
+      "NPC_HAIR_LONG_BROWN",
+      "NPC_HAIR_SHORT_BLACK",
+      "NPC_HAIR_LONG_BLACK",
+      "NPC_OUTFIT_PANTS_WORKWEAR",
+      "NPC_OUTFIT_ARMOR_GUARD",
+      "NPC_OUTFIT_ARCHER_RANGER"
+    ],
+    "boneNames": [
+      "root",
+      "pelvis",
+      "spine",
+      "neck",
+      "head",
+      "upper_arm.L",
+      "forearm.L",
+      "upper_arm.R",
+      "forearm.R",
+      "thigh.L",
+      "shin.L",
+      "foot.L",
+      "thigh.R",
+      "shin.R",
+      "foot.R"
+    ],
+    "clips": [
+      "NPC_Idle",
+      "NPC_Walk",
+      "NPC_Run",
+      "NPC_Jump",
+      "NPC_Turn_Front_Left",
+      "NPC_Turn_Front_Right",
+      "NPC_Turn_Left_Back",
+      "NPC_Turn_Right_Back",
+      "NPC_Turn_Back_Right",
+      "NPC_Turn_Back_Left",
+      "NPC_Turn_Right_Front",
+      "NPC_Turn_Left_Front"
+    ],
+    "turnClips": [
+      "NPC_Turn_Front_Left",
+      "NPC_Turn_Front_Right",
+      "NPC_Turn_Left_Back",
+      "NPC_Turn_Right_Back",
+      "NPC_Turn_Back_Right",
+      "NPC_Turn_Back_Left",
+      "NPC_Turn_Right_Front",
+      "NPC_Turn_Left_Front"
+    ],
+    "modularPartsUseSharedSkeleton": true
+  },
+  "mobCount": 7,
+  "mobs": [
+    {
+      "assetId": "MOB_THORNWOLF",
+      "meshName": "MOB_THORNWOLF_Mesh",
+      "rigName": "RIG_MOB_THORNWOLF",
+      "movementType": "quadruped",
+      "gait": "four-beat quadruped",
+      "role": "QUADRUPED / DANGEROUS PREDATOR",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "carnivore",
+      "temperament": "territorial predator",
+      "threatLevel": "high"
+    },
+    {
+      "assetId": "MOB_ASHBACK_BOAR",
+      "meshName": "MOB_ASHBACK_BOAR_Mesh",
+      "rigName": "RIG_MOB_ASHBACK_BOAR",
+      "movementType": "quadruped",
+      "gait": "four-beat quadruped",
+      "role": "QUADRUPED / DANGEROUS CHARGER",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "omnivore",
+      "temperament": "aggressive charger",
+      "threatLevel": "high"
+    },
+    {
+      "assetId": "MOB_CINDER_VIPER",
+      "meshName": "MOB_CINDER_VIPER_Mesh",
+      "rigName": "RIG_MOB_CINDER_VIPER",
+      "movementType": "snake",
+      "gait": "slither",
+      "role": "SERPENT / DANGEROUS VENOMOUS CRAWLER",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "carnivore",
+      "temperament": "venomous ambusher",
+      "threatLevel": "high"
+    },
+    {
+      "assetId": "MOB_DUSKWING_HARRIER",
+      "meshName": "MOB_DUSKWING_HARRIER_Mesh",
+      "rigName": "RIG_MOB_DUSKWING_HARRIER",
+      "movementType": "bird",
+      "gait": "bipedal run-hop and wing beat",
+      "role": "BIPED / DANGEROUS DIVING BIRD",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right",
+        "MOB_Fly"
+      ],
+      "diet": "carnivore",
+      "temperament": "diving aerial hunter",
+      "threatLevel": "high"
+    },
+    {
+      "assetId": "MOB_SEEDHORN_DEER",
+      "meshName": "MOB_SEEDHORN_DEER_Mesh",
+      "rigName": "RIG_MOB_SEEDHORN_DEER",
+      "movementType": "quadruped",
+      "gait": "four-beat quadruped",
+      "role": "QUADRUPED / GENTLE HERBIVORE",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "herbivore",
+      "temperament": "cautious grazer",
+      "threatLevel": "low"
+    },
+    {
+      "assetId": "MOB_BRAMBLEHARE",
+      "meshName": "MOB_BRAMBLEHARE_Mesh",
+      "rigName": "RIG_MOB_BRAMBLEHARE",
+      "movementType": "quadruped",
+      "gait": "four-beat quadruped",
+      "role": "QUADRUPED / GENTLE HERBIVORE - HOPPER",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "herbivore",
+      "temperament": "skittish hopper",
+      "threatLevel": "low"
+    },
+    {
+      "assetId": "MOB_MUDBACK_TORTOISE",
+      "meshName": "MOB_MUDBACK_TORTOISE_Mesh",
+      "rigName": "RIG_MOB_MUDBACK_TORTOISE",
+      "movementType": "quadruped",
+      "gait": "four-beat quadruped",
+      "role": "QUADRUPED / GENTLE HERBIVORE - ARMORED",
+      "animationClips": [
+        "MOB_Idle",
+        "MOB_Walk",
+        "MOB_Run",
+        "MOB_Jump",
+        "MOB_Turn_Left",
+        "MOB_Turn_Right"
+      ],
+      "diet": "herbivore",
+      "temperament": "slow defensive grazer",
+      "threatLevel": "low"
+    }
+  ],
+  "animationNotes": {
+    "humanoid": "3-head proportion; in-place biped walk/run; jump includes takeoff, airborne pose and landing; eight cardinal quarter-turn clips use smooth Bezier interpolation.",
+    "quadruped": "Four-beat walk and faster run with alternating fore/hind steps and soft torso/tail counter-motion.",
+    "snake": "Segment-chain slither/crawl with traveling body wave; generic walk/run clips are named MOB_Walk and MOB_Run.",
+    "bird": "Bipedal ground steps, run-hop, turn, jump, and paired wing-flap MOB_Fly clip.",
+    "loopingClips": "Idle, Walk, Run, Fly have cycle extrapolation; jump and turn are one-shots."
+  }
+}

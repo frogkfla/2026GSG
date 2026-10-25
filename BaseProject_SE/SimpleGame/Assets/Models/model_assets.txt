@@ -1,0 +1,15 @@
+# 생명의 경작자 runtime model catalog v1
+# id|category|relative model path|mesh name
+# Mesh name may end in * to register every mesh with that prefix. Wildcard IDs use the mesh name.
+# Relative paths are resolved from this file. Export Blender assets as glTF 2.0 (.gltf + .bin) or GLB 2.0.
+FRONTIER_BUILDINGS|building|FrontierLowPoly/frontier_lowpoly.gltf|BLDG_*
+FRONTIER_NATURE|nature|FrontierLowPoly/frontier_lowpoly.gltf|NATURE_*
+FRONTIER_PROPS|prop|FrontierLowPoly/frontier_lowpoly.gltf|PROP_*
+NPC_MODULAR_PARTS|npc|FrontierLowPoly/npc_modular_rig.glb|NPC_*
+MOB_THORNWOLF|monster|FrontierLowPoly/mob_thornwolf.glb|MOB_THORNWOLF_Mesh
+MOB_ASHBACK_BOAR|monster|FrontierLowPoly/mob_ashback_boar.glb|MOB_ASHBACK_BOAR_Mesh
+MOB_CINDER_VIPER|monster|FrontierLowPoly/mob_cinder_viper.glb|MOB_CINDER_VIPER_Mesh
+MOB_DUSKWING_HARRIER|monster|FrontierLowPoly/mob_duskwing_harrier.glb|MOB_DUSKWING_HARRIER_Mesh
+MOB_SEEDHORN_DEER|wildlife|FrontierLowPoly/mob_seedhorn_deer.glb|MOB_SEEDHORN_DEER_Mesh
+MOB_BRAMBLEHARE|wildlife|FrontierLowPoly/mob_bramblehare.glb|MOB_BRAMBLEHARE_Mesh
+MOB_MUDBACK_TORTOISE|wildlife|FrontierLowPoly/mob_mudback_tortoise.glb|MOB_MUDBACK_TORTOISE_Mesh

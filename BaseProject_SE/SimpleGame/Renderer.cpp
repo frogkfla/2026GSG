@@ -62,6 +62,37 @@ bool Renderer::IsInitialized()
     return m_Initialized;
 }
 
+bool Renderer::LoadModelAssets(const std::string& catalogPath)
+{
+    const bool loaded = m_ModelAssetLoader.LoadCatalog(catalogPath);
+    if (loaded)
+    {
+        std::size_t clipCount = 0;
+        const std::vector<ModelAssets::ModelAsset>& assets = m_ModelAssetLoader.GetAssets();
+        for (std::size_t i = 0; i < assets.size(); ++i) clipCount += assets[i].animations.size();
+        std::cout << "[ModelLoader] Loaded " << assets.size() << " model meshes and " << clipCount << " animation clips." << std::endl;
+    }
+    const std::vector<std::string>& errors = m_ModelAssetLoader.GetErrors();
+    for (std::size_t i = 0; i < errors.size(); ++i)
+        std::cerr << "[ModelLoader] " << errors[i] << std::endl;
+    return loaded;
+}
+
+const ModelAssets::ModelAsset* Renderer::GetModelAsset(const std::string& id) const
+{
+    return m_ModelAssetLoader.Find(id);
+}
+
+std::size_t Renderer::GetModelAssetCount() const
+{
+    return m_ModelAssetLoader.GetAssets().size();
+}
+
+unsigned int Renderer::GetDrawCallsThisFrame() const
+{
+    return m_DrawCallsThisFrame;
+}
+
 void Renderer::Resize(int windowSizeX, int windowSizeY)
 {
     if (windowSizeX <= 0 || windowSizeY <= 0 ||
@@ -75,6 +106,7 @@ void Renderer::Resize(int windowSizeX, int windowSizeY)
 
 void Renderer::BeginFrame(float clearR, float clearG, float clearB)
 {
+    m_DrawCallsThisFrame = 0;
     m_SceneLights.clear();
     glBindFramebuffer(GL_FRAMEBUFFER, m_RenderTarget);
     glViewport(0, 0, m_WindowSizeX, m_WindowSizeY);
@@ -123,12 +155,18 @@ void Renderer::Present(float timeSeconds)
     glEnableVertexAttribArray(static_cast<GLuint>(uv));
     glVertexAttribPointer(static_cast<GLuint>(position), 3, GL_FLOAT, GL_FALSE, sizeof(float) * 5, 0);
     glVertexAttribPointer(static_cast<GLuint>(uv), 2, GL_FLOAT, GL_FALSE, sizeof(float) * 5, reinterpret_cast<void*>(sizeof(float) * 3));
-    glDrawArrays(quad.primitive, 0, quad.vertexCount);
+    IssueDrawCall(quad.primitive, 0, quad.vertexCount);
     glDisableVertexAttribArray(static_cast<GLuint>(position));
     glDisableVertexAttribArray(static_cast<GLuint>(uv));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
+}
+
+void Renderer::IssueDrawCall(GLenum primitive, GLint first, GLsizei count)
+{
+    glDrawArrays(primitive, first, count);
+    ++m_DrawCallsThisFrame;
 }
 
 void Renderer::CacheMesh(const std::string& key, const std::vector<float>& vertices, GLenum primitive, GLsizei vertexCount)
@@ -384,7 +422,7 @@ void Renderer::DrawSolidRectSized(float x, float y, float halfWidth, float halfH
     glBindBuffer(GL_ARRAY_BUFFER, quad.vertexBuffer);
     glEnableVertexAttribArray(static_cast<GLuint>(position));
     glVertexAttribPointer(static_cast<GLuint>(position), 3, GL_FLOAT, GL_FALSE, sizeof(float) * 5, 0);
-    glDrawArrays(quad.primitive, 0, quad.vertexCount);
+    IssueDrawCall(quad.primitive, 0, quad.vertexCount);
     glDisableVertexAttribArray(static_cast<GLuint>(position));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
@@ -415,7 +453,7 @@ void Renderer::DrawTexturedQuad(float x, float y, float halfWidth, float halfHei
     glEnableVertexAttribArray(static_cast<GLuint>(uv));
     glVertexAttribPointer(static_cast<GLuint>(position), 3, GL_FLOAT, GL_FALSE, sizeof(float) * 5, 0);
     glVertexAttribPointer(static_cast<GLuint>(uv), 2, GL_FLOAT, GL_FALSE, sizeof(float) * 5, reinterpret_cast<void*>(sizeof(float) * 3));
-    glDrawArrays(quad.primitive, 0, quad.vertexCount);
+    IssueDrawCall(quad.primitive, 0, quad.vertexCount);
     glDisableVertexAttribArray(static_cast<GLuint>(position));
     glDisableVertexAttribArray(static_cast<GLuint>(uv));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -436,57 +474,133 @@ void Renderer::DrawMaterialRect(float x, float y, float halfWidth, float halfHei
     glDisable(GL_BLEND);
 }
 
-void Renderer::DrawCharacter(int type, int direction, int frame, float x, float y, float halfWidth, float halfHeight)
+void Renderer::DrawCharacter(int type, int direction, int frame, float x, float y, float halfWidth, float halfHeight,
+    float animationPhase, bool moving, bool attacking)
 {
     (void)frame;
-    const float directionLean = direction == 1 ? -1.0f : (direction == 2 ? 1.0f : 0.0f);
+    const float stride = moving ? std::sin(animationPhase) : 0.0f;
+    const float bounce = moving ? std::abs(std::sin(animationPhase)) * halfHeight * 0.045f :
+        std::sin(animationPhase * 0.35f) * halfHeight * 0.009f;
+    const float facing = direction == 1 ? -1.0f : 1.0f;
+    const bool sideView = direction == 1 || direction == 2;
+    const float bodyX = x + (sideView ? facing * halfWidth * 0.035f : 0.0f);
+    y += bounce;
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
     if (type == 1)
     {
-        // Toto: compact mole silhouette, ears, muzzle, paws, and a small digging nose.
-        DrawEllipse(x, y - halfHeight * 0.37f, halfWidth * 0.67f, halfHeight * 0.43f, 0.30f, 0.18f, 0.10f, 1.0f);
-        DrawEllipse(x, y + halfHeight * 0.05f, halfWidth * 0.82f, halfHeight * 0.57f, 0.48f, 0.30f, 0.17f, 1.0f);
-        DrawEllipse(x - halfWidth * 0.48f, y + halfHeight * 0.48f, halfWidth * 0.25f, halfHeight * 0.27f, 0.62f, 0.32f, 0.25f, 1.0f);
-        DrawEllipse(x + halfWidth * 0.48f, y + halfHeight * 0.48f, halfWidth * 0.25f, halfHeight * 0.27f, 0.62f, 0.32f, 0.25f, 1.0f);
-        DrawEllipse(x, y - halfHeight * 0.12f, halfWidth * 0.30f, halfHeight * 0.21f, 0.77f, 0.57f, 0.36f, 1.0f);
-        DrawEllipse(x + directionLean * halfWidth * 0.16f, y - halfHeight * 0.10f,
-            halfWidth * 0.09f, halfHeight * 0.09f, 0.88f, 0.25f, 0.22f, 1.0f);
-        DrawEllipse(x - halfWidth * 0.22f, y + halfHeight * 0.05f, halfWidth * 0.055f, halfHeight * 0.07f, 0.12f, 0.08f, 0.06f, 1.0f);
-        DrawEllipse(x + halfWidth * 0.22f, y + halfHeight * 0.05f, halfWidth * 0.055f, halfHeight * 0.07f, 0.12f, 0.08f, 0.06f, 1.0f);
-        DrawEllipse(x - halfWidth * 0.32f, y - halfHeight * 0.53f, halfWidth * 0.20f, halfHeight * 0.12f, 0.25f, 0.15f, 0.09f, 1.0f);
-        DrawEllipse(x + halfWidth * 0.32f, y - halfHeight * 0.53f, halfWidth * 0.20f, halfHeight * 0.12f, 0.25f, 0.15f, 0.09f, 1.0f);
+        // Toto's compact mole rig: animated feet, layered fur, cheek, and a readable digging face.
+        const float squash = attacking ? 0.86f : 1.0f;
+        const float pawSwing = moving ? stride * halfHeight * 0.075f : 0.0f;
+        const float headX = bodyX + (sideView ? facing * halfWidth * 0.13f : 0.0f);
+        DrawEllipse(bodyX, y - halfHeight * 0.39f, halfWidth * 0.73f, halfHeight * 0.18f,
+            0.18f, 0.11f, 0.075f, 0.30f);
+        DrawEllipse(bodyX, y - halfHeight * 0.25f, halfWidth * 0.58f, halfHeight * 0.38f * squash,
+            0.30f, 0.18f, 0.105f, 1.0f);
+        // Rear paws animate opposite one another instead of sliding with the body.
+        DrawEllipse(bodyX - halfWidth * 0.34f, y - halfHeight * 0.48f - pawSwing,
+            halfWidth * 0.23f, halfHeight * 0.12f, 0.25f, 0.145f, 0.085f, 1.0f);
+        DrawEllipse(bodyX + halfWidth * 0.34f, y - halfHeight * 0.48f + pawSwing,
+            halfWidth * 0.23f, halfHeight * 0.12f, 0.25f, 0.145f, 0.085f, 1.0f);
+        DrawEllipse(bodyX, y + halfHeight * 0.11f, halfWidth * 0.73f, halfHeight * 0.54f * squash,
+            0.43f, 0.27f, 0.15f, 1.0f);
+        DrawEllipse(bodyX - halfWidth * 0.20f, y + halfHeight * 0.30f,
+            halfWidth * 0.34f, halfHeight * 0.27f, 0.53f, 0.35f, 0.20f, 0.92f);
+        DrawEllipse(bodyX + halfWidth * 0.18f, y + halfHeight * 0.27f,
+            halfWidth * 0.30f, halfHeight * 0.23f, 0.36f, 0.21f, 0.12f, 0.92f);
+        const float earY = y + halfHeight * 0.48f;
+        DrawEllipse(headX - halfWidth * 0.48f, earY, halfWidth * 0.24f, halfHeight * 0.27f,
+            0.31f, 0.18f, 0.13f, 1.0f);
+        DrawEllipse(headX + halfWidth * 0.48f, earY, halfWidth * 0.24f, halfHeight * 0.27f,
+            0.31f, 0.18f, 0.13f, 1.0f);
+        DrawEllipse(headX - halfWidth * 0.48f, earY, halfWidth * 0.13f, halfHeight * 0.16f,
+            0.69f, 0.38f, 0.31f, 1.0f);
+        DrawEllipse(headX + halfWidth * 0.48f, earY, halfWidth * 0.13f, halfHeight * 0.16f,
+            0.69f, 0.38f, 0.31f, 1.0f);
+        DrawEllipse(headX, y + halfHeight * 0.18f, halfWidth * 0.64f, halfHeight * 0.48f,
+            0.52f, 0.34f, 0.20f, 1.0f);
+        DrawEllipse(headX - halfWidth * 0.22f, y + halfHeight * 0.30f,
+            halfWidth * 0.23f, halfHeight * 0.13f, 0.62f, 0.42f, 0.26f, 0.82f);
+        DrawEllipse(headX + halfWidth * 0.22f, y + halfHeight * 0.30f,
+            halfWidth * 0.23f, halfHeight * 0.13f, 0.62f, 0.42f, 0.26f, 0.82f);
+        DrawEllipse(headX + (sideView ? facing * halfWidth * 0.12f : 0.0f), y - halfHeight * 0.02f,
+            halfWidth * 0.34f, halfHeight * 0.21f, 0.78f, 0.59f, 0.39f, 1.0f);
+        if (!sideView || direction != 3)
+        {
+            const float eyeOffset = sideView ? facing * halfWidth * 0.21f : halfWidth * 0.23f;
+            DrawEllipse(headX + eyeOffset, y + halfHeight * 0.22f,
+                halfWidth * 0.055f, halfHeight * 0.075f, 0.10f, 0.065f, 0.045f, 1.0f);
+            if (!sideView)
+                DrawEllipse(headX - halfWidth * 0.23f, y + halfHeight * 0.22f,
+                    halfWidth * 0.055f, halfHeight * 0.075f, 0.10f, 0.065f, 0.045f, 1.0f);
+        }
+        DrawEllipse(headX + (sideView ? facing : 0.0f) * halfWidth * 0.40f,
+            y - halfHeight * 0.045f, halfWidth * 0.085f, halfHeight * 0.075f,
+            0.84f, 0.25f, 0.22f, 1.0f);
+        // The little tool-belt badge gives Toto a consistent companion silhouette.
+        DrawEllipse(bodyX, y - halfHeight * 0.24f, halfWidth * 0.15f, halfHeight * 0.12f,
+            0.75f, 0.57f, 0.25f, 1.0f);
     }
     else
     {
-        const float stride = (frame % 2 == 0) ? 1.0f : -1.0f;
-        const float leanX = directionLean * halfWidth * 0.10f;
-        DrawEllipse(x, y - halfHeight * 0.39f, halfWidth * 0.70f, halfHeight * 0.17f, 0.18f, 0.12f, 0.08f, 1.0f);
-        DrawSolidRectSized(x - halfWidth * 0.22f - leanX, y - halfHeight * 0.20f - stride * 2.0f,
-            halfWidth * 0.15f, halfHeight * 0.31f, 0.24f, 0.20f, 0.16f, 1.0f);
-        DrawSolidRectSized(x + halfWidth * 0.22f - leanX, y - halfHeight * 0.20f + stride * 2.0f,
-            halfWidth * 0.15f, halfHeight * 0.31f, 0.24f, 0.20f, 0.16f, 1.0f);
-        DrawSolidRectSized(x - halfWidth * 0.22f - leanX, y - halfHeight * 0.47f - stride * 2.0f,
-            halfWidth * 0.20f, halfHeight * 0.10f, 0.18f, 0.12f, 0.08f, 1.0f);
-        DrawSolidRectSized(x + halfWidth * 0.22f - leanX, y - halfHeight * 0.47f + stride * 2.0f,
-            halfWidth * 0.20f, halfHeight * 0.10f, 0.18f, 0.12f, 0.08f, 1.0f);
-        DrawSolidRectSized(x + leanX, y + halfHeight * 0.03f, halfWidth * 0.49f, halfHeight * 0.38f,
-            0.18f, 0.43f, 0.37f, 1.0f);
-        DrawSolidRectSized(x - halfWidth * 0.58f + leanX, y + halfHeight * 0.08f,
-            halfWidth * 0.16f, halfHeight * 0.28f, 0.74f, 0.50f, 0.34f, 1.0f);
-        DrawSolidRectSized(x + halfWidth * 0.58f + leanX, y + halfHeight * 0.08f,
-            halfWidth * 0.16f, halfHeight * 0.28f, 0.74f, 0.50f, 0.34f, 1.0f);
-        DrawEllipse(x + leanX, y + halfHeight * 0.50f, halfWidth * 0.32f, halfHeight * 0.29f,
-            0.72f, 0.49f, 0.32f, 1.0f);
-        DrawSolidRectSized(x + leanX, y + halfHeight * 0.26f, halfWidth * 0.40f, halfHeight * 0.055f,
+        const float gait = moving ? stride : 0.0f;
+        const float step = gait * halfHeight * 0.075f;
+        const float lean = attacking ? facing * halfWidth * 0.12f : (sideView ? facing * halfWidth * 0.035f : 0.0f);
+        const float torsoX = bodyX + lean;
+        const float torsoY = y + halfHeight * 0.02f;
+        const float legSwing = attacking ? halfWidth * 0.10f : step * 0.72f;
+
+        // Legs, boots and coat are layered as a single readable silhouette.
+        DrawEllipse(x, y - halfHeight * 0.52f, halfWidth * 0.55f, halfHeight * 0.13f,
+            0.16f, 0.105f, 0.075f, 0.34f);
+        DrawSolidRectSized(torsoX - halfWidth * 0.18f - legSwing, y - halfHeight * 0.31f + step,
+            halfWidth * 0.13f, halfHeight * 0.26f, 0.24f, 0.20f, 0.16f, 1.0f);
+        DrawSolidRectSized(torsoX + halfWidth * 0.18f + legSwing, y - halfHeight * 0.31f - step,
+            halfWidth * 0.13f, halfHeight * 0.26f, 0.24f, 0.20f, 0.16f, 1.0f);
+        DrawSolidRectSized(torsoX - halfWidth * 0.18f - legSwing, y - halfHeight * 0.49f + step,
+            halfWidth * 0.21f, halfHeight * 0.09f, 0.14f, 0.095f, 0.065f, 1.0f);
+        DrawSolidRectSized(torsoX + halfWidth * 0.18f + legSwing, y - halfHeight * 0.49f - step,
+            halfWidth * 0.21f, halfHeight * 0.09f, 0.14f, 0.095f, 0.065f, 1.0f);
+        // Back pack and shoulder silhouette sit behind the coat.
+        DrawSolidRectSized(torsoX - facing * halfWidth * 0.33f, y + halfHeight * 0.02f,
+            halfWidth * 0.17f, halfHeight * 0.27f, 0.37f, 0.24f, 0.14f, 1.0f);
+        DrawSolidRectSized(torsoX, torsoY, halfWidth * 0.42f, halfHeight * 0.35f,
+            0.12f, 0.34f, 0.31f, 1.0f);
+        DrawSolidRectSized(torsoX, torsoY - halfHeight * 0.08f, halfWidth * 0.30f, halfHeight * 0.25f,
+            0.16f, 0.43f, 0.38f, 1.0f);
+        DrawSolidRectSized(torsoX, y - halfHeight * 0.20f, halfWidth * 0.34f, halfHeight * 0.055f,
+            0.72f, 0.52f, 0.24f, 1.0f);
+        DrawEllipse(torsoX + facing * halfWidth * 0.04f, y - halfHeight * 0.20f,
+            halfWidth * 0.075f, halfHeight * 0.085f, 0.87f, 0.70f, 0.36f, 1.0f);
+
+        // Alternating arms follow the gait; during a strike the lead arm reaches out.
+        const float armSwing = attacking ? -facing * halfWidth * 0.19f : gait * halfWidth * 0.13f;
+        const float armY = y + halfHeight * 0.04f;
+        DrawSolidRectSized(torsoX - halfWidth * 0.47f, armY - armSwing,
+            halfWidth * 0.12f, halfHeight * (attacking ? 0.21f : 0.17f),
+            0.66f, 0.43f, 0.29f, 1.0f);
+        DrawSolidRectSized(torsoX + halfWidth * 0.47f, armY + armSwing,
+            halfWidth * 0.12f, halfHeight * (attacking ? 0.21f : 0.17f),
+            0.66f, 0.43f, 0.29f, 1.0f);
+        DrawEllipse(torsoX, y + halfHeight * 0.48f, halfWidth * 0.30f, halfHeight * 0.27f,
+            0.69f, 0.46f, 0.30f, 1.0f);
+        DrawEllipse(torsoX - halfWidth * 0.07f, y + halfHeight * 0.60f,
+            halfWidth * 0.29f, halfHeight * 0.12f, 0.25f, 0.17f, 0.12f, 1.0f);
+        if (direction == 3)
+            DrawEllipse(torsoX, y + halfHeight * 0.64f, halfWidth * 0.25f, halfHeight * 0.13f,
+                0.24f, 0.16f, 0.12f, 1.0f);
+        DrawSolidRectSized(torsoX, y + halfHeight * 0.28f, halfWidth * 0.35f, halfHeight * 0.045f,
             0.73f, 0.55f, 0.25f, 1.0f);
-        if (direction != 3)
-        {
-            DrawEllipse(x + leanX - halfWidth * 0.13f, y + halfHeight * 0.52f,
-                halfWidth * 0.045f, halfHeight * 0.065f, 0.12f, 0.08f, 0.06f, 1.0f);
-            DrawEllipse(x + leanX + halfWidth * 0.13f, y + halfHeight * 0.52f,
-                halfWidth * 0.045f, halfHeight * 0.065f, 0.12f, 0.08f, 0.06f, 1.0f);
-        }
+        DrawEllipse(torsoX + facing * halfWidth * 0.23f, y + halfHeight * 0.51f,
+            halfWidth * 0.035f, halfHeight * 0.055f, 0.12f, 0.08f, 0.06f, 1.0f);
+        if (!sideView && direction != 3)
+            DrawEllipse(torsoX - halfWidth * 0.23f, y + halfHeight * 0.51f,
+                halfWidth * 0.035f, halfHeight * 0.055f, 0.12f, 0.08f, 0.06f, 1.0f);
+        // A short warm glint on the compass/belt reacts to the attack pose.
+        if (attacking)
+            DrawEllipse(torsoX + facing * halfWidth * 0.50f, y + halfHeight * 0.05f,
+                halfWidth * 0.08f, halfHeight * 0.08f, 0.96f, 0.73f, 0.33f, 0.95f);
     }
     glDisable(GL_BLEND);
 }
@@ -572,9 +686,12 @@ void Renderer::DrawFrontierFog(float x, float y, float halfWidth, float halfHeig
     glDisable(GL_BLEND);
 }
 
-void Renderer::DrawProp(int row, int column, float x, float y, float halfWidth, float halfHeight)
+void Renderer::DrawProp(int row, int column, float x, float y, float halfWidth, float halfHeight,
+    float animationPhase, float facing, bool attacking, bool moving)
 {
     (void)column;
+    if (facing < 0.0f) facing = -1.0f;
+    else facing = 1.0f;
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     if (row == 0) // Root compass / ancient marker
@@ -605,19 +722,113 @@ void Renderer::DrawProp(int row, int column, float x, float y, float halfWidth, 
         DrawSolidRectSized(x, y - halfHeight * 0.61f, halfWidth * 0.72f, halfHeight * 0.12f, 0.31f, 0.22f, 0.14f, 1.0f);
         if (column == 3) DrawEllipse(x, y - halfHeight * 0.17f, halfWidth * 0.36f, halfHeight * 0.20f, 0.25f, 0.85f, 0.90f, 0.6f);
     }
+    else if (row == 4) // ashland crawler
+    {
+        const float bodyR = column == 1 ? 0.20f : (column == 2 ? 0.29f : 0.38f);
+        const float bodyG = column == 1 ? 0.40f : (column == 2 ? 0.38f : 0.29f);
+        const float bodyB = column == 1 ? 0.25f : (column == 2 ? 0.31f : 0.20f);
+        const float gait = moving ? std::sin(animationPhase) : 0.0f;
+        const float bob = attacking ? -halfHeight * 0.09f : std::abs(gait) * halfHeight * 0.035f +
+            std::sin(animationPhase * 0.5f) * halfHeight * 0.018f;
+        const float lunge = attacking ? facing * halfWidth * 0.17f : 0.0f;
+        const float bodyY = y + bob;
+        DrawEllipse(x, y - halfHeight * 0.58f, halfWidth * 0.78f, halfHeight * 0.20f,
+            0.035f, 0.025f, 0.018f, 0.28f);
+        // Six jointed feet use a three-beat gait instead of gliding beneath a static shell.
+        for (int legPair = -1; legPair <= 1; ++legPair)
+        {
+            const float pairSwing = gait * ((legPair == 0) ? -1.0f : 1.0f) * halfHeight * 0.085f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                const float hipX = x + side * halfWidth * (0.34f + (legPair == 0 ? 0.18f : 0.0f));
+                const float hipY = bodyY - halfHeight * (0.13f + legPair * 0.12f);
+                const float kneeX = hipX + side * halfWidth * 0.13f;
+                const float footX = kneeX + pairSwing + (attacking && side == facing ? facing * halfWidth * 0.14f : 0.0f);
+                DrawEllipse(hipX, hipY, halfWidth * 0.10f, halfHeight * 0.13f,
+                    bodyR * 0.70f, bodyG * 0.62f, bodyB * 0.55f, 1.0f);
+                DrawSolidRectSized(kneeX, hipY - halfHeight * 0.12f + pairSwing * 0.35f,
+                    halfWidth * 0.075f, halfHeight * 0.18f,
+                    bodyR * 0.57f, bodyG * 0.51f, bodyB * 0.45f, 1.0f);
+                DrawEllipse(footX, y - halfHeight * 0.40f + pairSwing,
+                    halfWidth * 0.15f, halfHeight * 0.085f, 0.17f, 0.13f, 0.095f, 1.0f);
+            }
+        }
+        // Overlapping carapace plates give each regional variant a clean silhouette.
+        DrawEllipse(x, bodyY - halfHeight * 0.10f, halfWidth * 0.76f, halfHeight * 0.49f,
+            bodyR * 0.54f, bodyG * 0.50f, bodyB * 0.48f, 1.0f);
+        DrawEllipse(x - facing * halfWidth * 0.10f, bodyY + halfHeight * 0.02f,
+            halfWidth * 0.69f, halfHeight * (attacking ? 0.40f : 0.45f), bodyR, bodyG, bodyB, 1.0f);
+        DrawEllipse(x - facing * halfWidth * 0.10f, bodyY + halfHeight * 0.25f,
+            halfWidth * 0.60f, halfHeight * 0.25f, bodyR * 1.18f, bodyG * 1.13f, bodyB * 0.98f, 1.0f);
+        DrawEllipse(x + facing * halfWidth * 0.34f + lunge, bodyY + halfHeight * 0.35f,
+            halfWidth * 0.35f, halfHeight * 0.28f, bodyR * 1.15f, bodyG * 1.10f, bodyB * 0.92f, 1.0f);
+        for (int plate = -1; plate <= 1; ++plate)
+        {
+            const float plateX = x + plate * halfWidth * 0.34f - facing * halfWidth * 0.06f;
+            DrawEllipse(plateX, bodyY + halfHeight * (0.25f - std::abs(plate) * 0.035f),
+                halfWidth * 0.23f, halfHeight * 0.15f,
+                bodyR * 1.22f, bodyG * 1.16f, bodyB * 1.04f, 1.0f);
+            DrawEllipse(plateX - halfWidth * 0.035f, bodyY + halfHeight * 0.29f,
+                halfWidth * 0.11f, halfHeight * 0.035f, 0.86f, 0.68f, 0.40f, 0.34f);
+        }
+        if (column == 1) // mosswood root mite: moss plates and pale spores
+        {
+            DrawEllipse(x - halfWidth * 0.10f, bodyY + halfHeight * 0.42f,
+                halfWidth * 0.48f, halfHeight * 0.16f, 0.31f, 0.52f, 0.27f, 1.0f);
+            DrawEllipse(x + facing * halfWidth * 0.42f + lunge, bodyY + halfHeight * 0.38f,
+                halfWidth * 0.075f, halfHeight * 0.06f, 0.68f, 0.91f, 0.55f, 1.0f);
+        }
+        else if (column == 2) // floodplain mireling: reed fronds and wet blue eyes
+        {
+            for (int reed = -1; reed <= 1; ++reed)
+            {
+                const float sway = std::sin(animationPhase * 0.55f + reed * 1.4f) * halfWidth * 0.08f;
+                DrawSolidRectSized(x + reed * halfWidth * 0.28f + sway, bodyY + halfHeight * 0.62f,
+                    halfWidth * 0.045f, halfHeight * 0.23f, 0.47f, 0.58f, 0.29f, 1.0f);
+                DrawEllipse(x + reed * halfWidth * 0.28f + sway * 1.4f, bodyY + halfHeight * 0.81f,
+                    halfWidth * 0.09f, halfHeight * 0.10f, 0.72f, 0.68f, 0.39f, 1.0f);
+            }
+            DrawEllipse(x + facing * halfWidth * 0.43f + lunge, bodyY + halfHeight * 0.34f,
+                halfWidth * 0.07f, halfHeight * 0.07f, 0.36f, 0.85f, 0.90f, 1.0f);
+        }
+        else
+        {
+            DrawEllipse(x + facing * halfWidth * 0.43f + lunge, bodyY + halfHeight * 0.34f,
+                halfWidth * 0.075f, halfHeight * 0.07f, 0.98f, 0.68f, 0.20f, 1.0f);
+        }
+        DrawEllipse(x + facing * halfWidth * 0.52f + lunge, bodyY + halfHeight * 0.23f,
+            halfWidth * 0.12f, halfHeight * 0.10f, 0.17f, 0.12f, 0.085f, 1.0f);
+    }
     else // thorn beast
     {
         const float bodyR = column == 2 ? 0.43f : 0.28f;
         const float bodyG = column == 2 ? 0.16f : 0.27f;
         const float bodyB = column == 2 ? 0.12f : 0.31f;
-        DrawEllipse(x, y - halfHeight * 0.27f, halfWidth * 0.68f, halfHeight * 0.55f, bodyR, bodyG, bodyB, 1.0f);
-        DrawEllipse(x - halfWidth * 0.43f, y + halfHeight * 0.04f, halfWidth * 0.30f, halfHeight * 0.42f, bodyR * 0.85f, bodyG * 0.80f, bodyB * 0.80f, 1.0f);
-        DrawEllipse(x + halfWidth * 0.43f, y + halfHeight * 0.04f, halfWidth * 0.30f, halfHeight * 0.42f, bodyR * 0.85f, bodyG * 0.80f, bodyB * 0.80f, 1.0f);
+        const float breathing = std::sin(animationPhase * 0.5f);
+        const float crouch = attacking ? halfHeight * 0.11f : 0.0f;
+        const float bossY = y - crouch + breathing * halfHeight * 0.025f;
+        DrawEllipse(x, y - halfHeight * 0.62f, halfWidth * 0.78f, halfHeight * 0.21f,
+            0.035f, 0.025f, 0.018f, 0.33f);
+        DrawEllipse(x, bossY - halfHeight * 0.25f, halfWidth * 0.66f, halfHeight * 0.50f,
+            bodyR * 0.56f, bodyG * 0.50f, bodyB * 0.48f, 1.0f);
+        DrawEllipse(x, bossY - halfHeight * 0.12f, halfWidth * 0.72f, halfHeight * 0.53f,
+            bodyR, bodyG, bodyB, 1.0f);
+        DrawEllipse(x - facing * halfWidth * 0.35f, bossY + halfHeight * 0.02f,
+            halfWidth * 0.28f, halfHeight * 0.38f, bodyR * 0.80f, bodyG * 0.77f, bodyB * 0.78f, 1.0f);
+        DrawEllipse(x + facing * halfWidth * 0.34f, bossY + halfHeight * 0.02f,
+            halfWidth * 0.29f, halfHeight * 0.39f, bodyR * 0.86f, bodyG * 0.80f, bodyB * 0.80f, 1.0f);
         for (int thorn = -2; thorn <= 2; ++thorn)
-            DrawSolidRectSized(x + thorn * halfWidth * 0.26f, y + halfHeight * 0.57f + (thorn % 2) * 5.0f,
-                halfWidth * 0.095f, halfHeight * 0.20f, 0.20f, 0.37f, 0.24f, 1.0f);
-        DrawEllipse(x - halfWidth * 0.24f, y - halfHeight * 0.19f, halfWidth * 0.07f, halfHeight * 0.09f, 0.96f, 0.67f, 0.22f, 1.0f);
-        DrawEllipse(x + halfWidth * 0.24f, y - halfHeight * 0.19f, halfWidth * 0.07f, halfHeight * 0.09f, 0.96f, 0.67f, 0.22f, 1.0f);
+        {
+            const float sway = attacking ? facing * halfWidth * 0.045f : breathing * halfWidth * 0.035f;
+            DrawSolidRectSized(x + thorn * halfWidth * 0.25f + sway, bossY + halfHeight * 0.36f + (thorn % 2) * 5.0f,
+                halfWidth * 0.075f, halfHeight * 0.18f, 0.18f, 0.34f, 0.22f, 1.0f);
+        }
+        DrawEllipse(x + facing * halfWidth * 0.30f, bossY - halfHeight * 0.18f,
+            halfWidth * 0.09f, halfHeight * 0.085f, 0.96f, 0.67f, 0.22f, 1.0f);
+        DrawEllipse(x + facing * halfWidth * 0.35f, bossY - halfHeight * 0.16f,
+            halfWidth * 0.035f, halfHeight * 0.055f, 0.12f, 0.075f, 0.035f, 1.0f);
+        DrawEllipse(x + facing * halfWidth * 0.60f, bossY - halfHeight * 0.06f,
+            halfWidth * 0.16f, halfHeight * 0.12f, 0.72f, 0.36f, 0.20f, 1.0f);
     }
     glDisable(GL_BLEND);
 }
@@ -677,7 +888,7 @@ void Renderer::DrawEllipse(float x, float y, float halfWidth, float halfHeight, 
     glVertexAttribPointer(static_cast<GLuint>(position), 3, GL_FLOAT, GL_FALSE, sizeof(float) * 5, 0);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDrawArrays(ellipse.primitive, 0, ellipse.vertexCount);
+    IssueDrawCall(ellipse.primitive, 0, ellipse.vertexCount);
     glDisable(GL_BLEND);
     glDisableVertexAttribArray(static_cast<GLuint>(position));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
