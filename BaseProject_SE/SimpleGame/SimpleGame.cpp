@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 Lee Taek Hee (Tech University of Korea)
 
 This program is free software: you can redistribute it and/or modify
@@ -8,8 +8,6 @@ This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY.
 */
 
-#include "stdafx.h"
-#include <Windows.h>
 #include <iostream>
 #include <cmath>
 #include <cstring>
@@ -18,9 +16,12 @@ but WITHOUT ANY WARRANTY.
 #include <iomanip>
 #include <string>
 #include <sstream>
-#include "Dependencies\glew.h"
-#include "Dependencies\freeglut.h"
+#include <GL/glew.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include "Renderer.h"
+#include "Platform.h"
+#include <filesystem>
 
 namespace
 {
@@ -57,7 +58,7 @@ namespace
     unsigned int g_ProfileFrameCount = 0;
     unsigned long long g_ProfileDrawCallSum = 0;
     bool g_Keys[256] = {};
-    bool g_SpecialKeys[256] = {};
+    bool g_SpecialKeys[GLFW_KEY_LAST + 1] = {};
     float g_PlayerX = -475.0f;
     float g_PlayerY = -130.0f;
     float g_FacingX = 0.0f;
@@ -123,6 +124,7 @@ namespace
     bool g_TotoFollowing = true;
     float g_TotoWorldX = -180.0f;
     float g_TotoWorldY = -390.0f;
+    float g_TotoFacingYaw = 0.0f;
     int g_PlayerLevel = 1;
     int g_Experience = 0;
     int g_NextLevelExperience = 30;
@@ -311,11 +313,7 @@ namespace
     std::string JsonString(const std::wstring& value)
     {
         if (value.empty()) return "\"\"";
-        const int byteCount = WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, NULL, 0, NULL, NULL);
-        if (byteCount <= 1) return "\"\"";
-        std::string utf8(static_cast<size_t>(byteCount), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, &utf8[0], byteCount, NULL, NULL);
-        utf8.resize(static_cast<size_t>(byteCount - 1));
+        const std::string utf8 = Platform::WideToUtf8(value);
         std::string escaped = "\"";
         for (size_t i = 0; i < utf8.size(); ++i)
         {
@@ -362,8 +360,6 @@ namespace
 
     std::string BuildMonitorJson()
     {
-        SYSTEMTIME time;
-        GetSystemTime(&time);
         std::ostringstream json;
         int npcCount = 0, monsterCount = 0;
         for (int r = 0; r < kRegionCount; ++r)
@@ -373,9 +369,7 @@ namespace
         }
         const wchar_t* companionMode = g_CompanionMode == CompanionAuto ? L"자동 공격" :
             (g_CompanionMode == CompanionAssist ? L"교전 지원" : L"공격 금지");
-        json << "{\"schemaVersion\":1,\"generatedAt\":\""
-            << time.wYear << '-' << std::setfill('0') << std::setw(2) << time.wMonth << '-' << std::setw(2) << time.wDay << 'T'
-            << std::setw(2) << time.wHour << ':' << std::setw(2) << time.wMinute << ':' << std::setw(2) << time.wSecond << "Z\",\"gameRunning\":true,";
+        json << "{\"schemaVersion\":1,\"generatedAt\":\"" << Platform::UtcTimestamp() << "\",\"gameRunning\":true,";
         json << "\"player\":{\"level\":" << g_PlayerLevel << ",\"experience\":" << g_Experience
             << ",\"nextLevelExperience\":" << g_NextLevelExperience << ",\"health\":" << g_PlayerHealth
             << ",\"maxHealth\":5,\"x\":" << g_PlayerX << ",\"y\":" << g_PlayerY
@@ -433,23 +427,19 @@ namespace
 
     void WriteMonitorJson()
     {
-        char executablePath[MAX_PATH] = {};
-        const DWORD length = GetModuleFileNameA(NULL, executablePath, MAX_PATH);
-        if (length == 0 || length >= MAX_PATH) return;
-        char* separator = std::strrchr(executablePath, '\\');
-        if (!separator) return;
-        *(separator + 1) = '\0';
-        const std::string statePath = std::string(executablePath) + "monitor_state.json";
+        const std::string executableDirectory = Platform::ExecutableDirectoryUtf8();
+        if (executableDirectory.empty()) return;
+        const std::string statePath = executableDirectory + "/monitor_state.json";
         const std::string temporaryPath = statePath + ".tmp";
         {
-            std::ofstream file(temporaryPath.c_str(), std::ios::binary | std::ios::trunc);
+            std::ofstream file(std::filesystem::u8path(temporaryPath), std::ios::binary | std::ios::trunc);
             if (!file) return;
             const std::string payload = BuildMonitorJson();
             file.write(payload.data(), static_cast<std::streamsize>(payload.size()));
             file.flush();
             if (!file) return;
         }
-        MoveFileExA(temporaryPath.c_str(), statePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        Platform::AtomicReplaceFile(temporaryPath, statePath);
     }
 
     float Distance(float x1, float y1, float x2, float y2)
@@ -491,6 +481,15 @@ namespace
         return value < low ? low : (value > high ? high : value);
     }
 
+    float FacingYaw(int direction)
+    {
+        const float quarterTurn = 1.57079632679f;
+        if (direction == 1) return -quarterTurn;
+        if (direction == 2) return quarterTurn;
+        if (direction == 3) return 3.14159265359f;
+        return 0.0f;
+    }
+
     float UnlockedRegionHalfWidth()
     {
         int farthest = g_FloodplainEntered ? 2 : (g_MistwoodEntered ? 1 : 0);
@@ -516,7 +515,7 @@ namespace
 
     void LogPerformanceFrame(unsigned int drawCalls)
     {
-        const int now = glutGet(GLUT_ELAPSED_TIME);
+        const int now = static_cast<int>(glfwGetTime() * 1000.0);
         if (g_ProfileWindowStartMs < 0) g_ProfileWindowStartMs = now;
         ++g_ProfileFrameCount;
         g_ProfileDrawCallSum += drawCalls;
@@ -780,32 +779,50 @@ namespace
                 const float growth = region == 2 ? g_FloodPlotGrowth[row][column] :
                     (region == 1 ? g_MistPlotGrowth[row][column] : g_PlotGrowth[row][column]);
                 const float maturity = planted ? ClampUnit(growth / CropGrowTime(cropType)) : 0.0f;
-        const float leafR = cropType == 1 || cropType == 4 ? 0.29f : (cropType == 3 ? 0.55f : 0.38f);
-                const float leafG = cropType == 1 || cropType == 4 ? 0.65f : (cropType == 3 ? 0.72f : 0.55f);
-                const float leafB = cropType == 1 || cropType == 4 ? 0.48f : (cropType == 3 ? 0.31f : 0.22f);
-                g_Renderer->DrawSolidRectSized(plotSX, plotSY, 29.0f, 16.0f,
-                    planted ? 0.21f : (tilled ? 0.27f : 0.34f), planted ? 0.27f : 0.20f, 0.12f, 1.0f);
-                g_Renderer->DrawSolidRectSized(plotSX, plotSY - 15.0f, 29.0f, 2.0f, 0.55f, 0.42f, 0.24f, 1.0f);
+                const float modelOriginX = !tilled && !planted ? 0.0f :
+                    (planted ? (maturity >= 1.0f ? 10.75f : (maturity > 0.0f ? 8.60f : 6.45f)) :
+                        ((floodplain && g_FloodplainWaterBalanced) ? 4.30f : 2.15f));
+                const char* plotModel = !tilled && !planted ? "FARM_PLOT_DRY_Tile" :
+                    (planted ? (maturity >= 1.0f ? "FARM_PLOT_HARVEST_READY_Tile" :
+                        (maturity > 0.0f ? "FARM_PLOT_GROWING_Tile" : "FARM_PLOT_PLANTED_Tile")) :
+                        ((floodplain && g_FloodplainWaterBalanced) ? "FARM_PLOT_IRRIGATED_Tile" : "FARM_PLOT_TILLED_Tile"));
+                g_Renderer->DrawModel(plotModel, plotSX, plotSY, 34.0f, g_SceneTime,
+                    NULL, 1.0f, 1.0f, 1.0f, modelOriginX, 0.0f, true);
+                if (tilled && !planted)
+                {
+                    if (floodplain && g_FloodplainWaterBalanced)
+                        g_Renderer->DrawModel("FARM_PLOT_IRRIGATED_WaterChannel", plotSX, plotSY, 34.0f,
+                            g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 4.30f, 0.0f, true);
+                    else
+                        for (int furrow = 0; furrow < 5; ++furrow)
+                            g_Renderer->DrawModel("FARM_TILLED_Furrow_0" + std::to_string(furrow),
+                                plotSX, plotSY, 34.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 2.15f, 0.0f, true);
+                }
                 if (planted)
                 {
-                    for (int sprout = -1; sprout <= 1; ++sprout)
+                    const bool ready = maturity >= 1.0f;
+                    const bool growing = maturity > 0.0f;
+                    const float stateOrigin = ready ? 10.75f : (growing ? 8.60f : 6.45f);
+                    if (growing)
                     {
-                        const float cropX = plotSX + sprout * 14.0f;
-                        const float sway = std::sin(g_SceneTime * 2.0f + sprout + row) * 2.0f;
-                        const float plantHeight = 4.0f + maturity * 8.0f;
-                        g_Renderer->DrawSolidRectSized(cropX, plotSY + 2.0f + plantHeight * 0.5f + sway,
-                            2.0f, plantHeight * 0.5f, leafR * 0.72f, leafG * 0.72f, leafB * 0.72f, 1.0f);
-                        if (maturity > 0.3f)
-                        {
-                            const float leafSize = 2.0f + maturity * 4.0f;
-                            g_Renderer->DrawEllipse(cropX - leafSize, plotSY + 4.0f + plantHeight + sway,
-                                leafSize, 2.0f + maturity * 1.5f, leafR, leafG, leafB, 1.0f);
-                            g_Renderer->DrawEllipse(cropX + leafSize, plotSY + 7.0f + plantHeight + sway,
-                                leafSize, 2.0f + maturity * 1.5f, leafR + 0.08f, leafG + 0.08f, leafB + 0.05f, 1.0f);
-                        }
-                        if (maturity >= 1.0f)
-                            g_Renderer->DrawEllipse(cropX, plotSY + 11.0f + plantHeight, 3.0f, 3.0f, 0.92f, 0.75f, 0.25f, 1.0f);
+                        const std::string stage = ready ? "HARVEST_READY" : "GROWING";
+                        g_Renderer->DrawModel(ready ? "FARM_PLOT_HARVEST_READY_WaterChannel" : "FARM_PLOT_GROWING_WaterChannel",
+                            plotSX, plotSY, 34.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
+                        const std::string stem = "FARM_CROP_STEM_PLOT_" + stage + "_" + std::to_string(row) + "_" + std::to_string(column);
+                        const std::string leafPrefix = "FARM_CROP_LEAF_PLOT_" + stage + "_" + std::to_string(row) + "_" + std::to_string(column) + "_";
+                        g_Renderer->DrawModel(stem, plotSX, plotSY, 34.0f, g_SceneTime, NULL,
+                            1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
+                        g_Renderer->DrawModel(leafPrefix + "-1", plotSX, plotSY, 34.0f, g_SceneTime, NULL,
+                            1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
+                        g_Renderer->DrawModel(leafPrefix + "1", plotSX, plotSY, 34.0f, g_SceneTime, NULL,
+                            1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
+                        if (ready)
+                            g_Renderer->DrawModel("FARM_CROP_POD_" + std::to_string(row) + "_" + std::to_string(column),
+                                plotSX, plotSY, 34.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
                     }
+                    else
+                        g_Renderer->DrawModel("FARM_SEED_MOUND_" + std::to_string(row) + "_" + std::to_string(column),
+                            plotSX, plotSY, 34.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, stateOrigin, 0.0f, true);
                 }
             }
         }
@@ -880,17 +897,9 @@ namespace
                 WorldToScreen(house.x, house.y, &hx, &hy);
                 if (std::abs(hx) < g_WindowWidth * 0.5f + 130.0f && std::abs(hy) < g_WindowHeight * 0.5f + 110.0f)
                 {
-                    const float wall = 0.26f + 0.018f * (slot % 5);
-                    const float roofR = region == 1 ? 0.20f : (region == 2 ? 0.43f : 0.37f);
-                    const float roofG = region == 1 ? 0.34f : (region == 2 ? 0.29f : 0.23f);
-                    const float roofB = region == 1 ? 0.27f : (region == 2 ? 0.17f : 0.15f);
-                    g_Renderer->DrawShadow(hx, hy - 10.0f, 82.0f, 29.0f, 0.55f);
-                    g_Renderer->DrawSolidRectSized(hx, hy + 13.0f, 34.0f, 29.0f, wall, 0.20f, 0.13f, 1.0f);
-                    g_Renderer->DrawSolidRectSized(hx, hy + 38.0f, 45.0f, 13.0f, roofR, roofG, roofB, 1.0f);
-                    g_Renderer->DrawSolidRectSized(hx - 18.0f, hy + 33.0f, 5.0f, 15.0f, roofR * 0.76f, roofG * 0.76f, roofB * 0.76f, 1.0f);
-                    g_Renderer->DrawSolidRectSized(hx + 18.0f, hy + 33.0f, 5.0f, 15.0f, roofR * 0.76f, roofG * 0.76f, roofB * 0.76f, 1.0f);
-                    g_Renderer->DrawSolidRectSized(hx + 3.0f, hy + 7.0f, 8.0f, 15.0f, 0.13f, 0.10f, 0.08f, 1.0f);
-                    g_Renderer->DrawSolidRectSized(hx - 16.0f, hy + 19.0f, 7.0f, 8.0f, 0.69f, 0.64f, 0.43f, 1.0f);
+                    g_Renderer->DrawShadow(hx, hy - 9.0f, 57.0f, 23.0f, 0.58f);
+                    g_Renderer->DrawModelAssembly("BLDG_VILLAGE_COTTAGE_", hx, hy + 4.0f, 18.0f,
+                        g_SceneTime, NULL, region == 1 ? 0.90f : 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
                 }
                 if (residentId >= 0)
                 {
@@ -908,9 +917,18 @@ namespace
                         const float wy = ry + std::sin(g_SceneTime * 0.7f + residentId) * 5.0f;
                         const float hue = 0.18f + 0.13f * (g_TownResidents[residentId].personality % 4);
                         g_Renderer->DrawShadow(wx, wy - 3.0f, 15.0f, 6.0f, 0.45f);
-                        g_Renderer->DrawSolidRectSized(wx, wy + 10.0f, 9.0f, 12.0f, hue, 0.34f, 0.27f, 1.0f);
-                        g_Renderer->DrawEllipse(wx, wy + 21.0f, 6.5f, 7.5f, 0.72f, 0.52f, 0.37f, 1.0f);
-                        g_Renderer->DrawSolidRectSized(wx - 4.0f, wy - 1.0f, 3.0f, 5.0f, 0.22f, 0.18f, 0.13f, 1.0f);
+                        const char* residentModel = residentId % 3 == 0 ? "NPC_BODY_MALE_BASE" : "NPC_BODY_FEMALE_BASE";
+                        const int outfitIndex = g_TownResidents[residentId].personality % 3;
+                        const char* outfitModel = outfitIndex == 0 ? "NPC_OUTFIT_PANTS_WORKWEAR" :
+                            (outfitIndex == 1 ? "NPC_OUTFIT_ARMOR_GUARD" : "NPC_OUTFIT_ARCHER_RANGER");
+                        const char* hairModel = residentId % 2 == 0 ? "NPC_HAIR_SHORT_BROWN" : "NPC_HAIR_LONG_BLACK";
+                        const float tint = 0.88f + hue * 0.12f;
+                        g_Renderer->DrawModel(residentModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
+                            "NPC_Idle", tint, 0.94f, 0.88f);
+                        g_Renderer->DrawModel(outfitModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
+                            "NPC_Idle", 1.0f, 1.0f, 1.0f);
+                        g_Renderer->DrawModel(hairModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
+                            "NPC_Idle", 1.0f, 1.0f, 1.0f);
                         if (std::abs(wx) < 72.0f && std::abs(wy) < 90.0f)
                             g_Renderer->DrawHudText(kResidentNames[residentId / 10][residentId % 10],
                                 wx + g_WindowWidth * 0.5f - 30.0f, g_WindowHeight * 0.5f - wy - 34.0f, 76.0f);
@@ -923,9 +941,9 @@ namespace
             WorldToScreen(board.x, board.y, &bx, &by);
             if (std::abs(bx) < g_WindowWidth * 0.5f + 80.0f && std::abs(by) < g_WindowHeight * 0.5f + 80.0f)
             {
-                g_Renderer->DrawShadow(bx, by - 9.0f, 31.0f, 10.0f, 0.48f);
-                g_Renderer->DrawSolidRectSized(bx, by + 18.0f, 22.0f, 37.0f, 0.31f, 0.21f, 0.13f, 1.0f);
-                g_Renderer->DrawSolidRectSized(bx, by + 23.0f, 17.0f, 22.0f, 0.78f, 0.65f, 0.40f, 1.0f);
+                g_Renderer->DrawShadow(bx, by - 8.0f, 30.0f, 12.0f, 0.50f);
+                g_Renderer->DrawModelAssembly("PROP_VILLAGE_QUEST", bx, by + 3.0f, 20.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 7.25f, 0.0f, true);
                 g_Renderer->DrawHudText(kRegionNames[region], bx + g_WindowWidth * 0.5f - 44.0f,
                     g_WindowHeight * 0.5f - by - 55.0f, 100.0f);
             }
@@ -1181,32 +1199,47 @@ namespace
                 if (std::abs(offsetX) < 270.0f && std::abs(offsetY) < 230.0f) continue;
                 const float treeX = forestX + offsetX;
                 const float treeY = forestY + offsetY;
-                const float size = 28.0f + (tree % 4) * 7.0f;
-                g_Renderer->DrawShadow(treeX, treeY - 17.0f, size * 1.3f, size * 0.55f, 0.52f);
-                g_Renderer->DrawSolidRectSized(treeX, treeY + size * 0.24f, size * 0.22f, size * 0.70f,
-                    0.28f, 0.22f, 0.13f, 1.0f);
-                g_Renderer->DrawEllipse(treeX, treeY + size * 0.72f, size * 0.72f, size * 0.62f,
-                    0.12f, 0.29f, 0.22f, 1.0f);
-                g_Renderer->DrawEllipse(treeX - size * 0.35f, treeY + size * 0.48f, size * 0.44f, size * 0.42f,
-                    0.17f, 0.38f, 0.27f, 1.0f);
-                g_Renderer->DrawEllipse(treeX + size * 0.32f, treeY + size * 0.45f, size * 0.40f, size * 0.40f,
-                    0.22f, 0.43f, 0.29f, 1.0f);
+                if (tree % 2 != 0) continue;
+                const float size = 31.0f + (tree % 4) * 3.0f;
+                g_Renderer->DrawShadow(treeX, treeY - 17.0f, size * 1.35f, size * 0.58f, 0.56f);
+                g_Renderer->DrawModelAssembly("NATURE_FOGWOOD_OLDTREE_", treeX, treeY + 20.0f,
+                    size, g_SceneTime, NULL, 0.93f, 1.0f, 0.88f, 0.0f, 0.0f, true);
             }
+            const float herbOffsets[][2] = { {-320.0f, 90.0f}, {270.0f, -110.0f}, {450.0f, 170.0f} };
+            for (int herb = 0; herb < 3; ++herb)
+            {
+                const float herbX = forestX + herbOffsets[herb][0];
+                const float herbY = forestY + herbOffsets[herb][1];
+                g_Renderer->DrawModelAssembly("NATURE_FOGWOOD_MUSHROOM_", herbX, herbY + 4.0f,
+                    23.0f, g_SceneTime, NULL, 1.0f, 0.93f, 0.86f, 0.0f, 0.0f, true);
+            }
+            g_Renderer->DrawModelAssembly("NATURE_FOGWOOD_MOONHERB_", forestX + 120.0f,
+                forestY + 120.0f, 26.0f, g_SceneTime, NULL, 0.86f, 1.0f, 0.80f, 2.0f, 0.0f, true);
         }
         if (g_FloodplainEntered)
         {
             float floodX, floodY;
             WorldToScreen(kFloodplainStart.x, kFloodplainStart.y, &floodX, &floodY);
             g_Renderer->DrawMaterialRect(floodX, floodY, 1540.0f, 1050.0f, 3, 28.0f, 20.0f);
+            WorldToScreen(kFloodplainStart.x + 380.0f, kFloodplainStart.y - 260.0f, &floodX, &floodY);
+            g_Renderer->DrawModelAssembly("TERRAIN_FLOODPLAIN_", floodX, floodY + 8.0f, 44.0f,
+                g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 5.95f, 0.0f, true);
+            g_Renderer->DrawModelAssembly("NATURE_FLOODPLAIN_RICE_", floodX, floodY + 6.0f, 40.0f,
+                g_SceneTime, NULL, 0.90f, 1.0f, 0.83f, 5.95f, 0.0f, true);
+            g_Renderer->DrawModelAssembly("NATURE_FLOODPLAIN_REED_", floodX + 160.0f, floodY + 10.0f,
+                24.0f, g_SceneTime, NULL, 1.0f, 0.98f, 0.79f, 10.0f, 0.0f, true);
             for (int reed = 0; reed < 32; ++reed)
             {
                 const float offsetX = std::sin(reed * 13.7f + 0.8f) * 1330.0f;
                 const float offsetY = std::sin(reed * 27.3f + 1.4f) * 860.0f;
                 if (std::abs(offsetX) < 300.0f && std::abs(offsetY) < 230.0f) continue;
                 const float reedX = floodX + offsetX, reedY = floodY + offsetY;
-                g_Renderer->DrawShadow(reedX, reedY - 8.0f, 25.0f, 8.0f, 0.5f);
-                g_Renderer->DrawSolidRectSized(reedX - 5.0f, reedY + 14.0f, 3.0f, 19.0f, 0.53f, 0.56f, 0.27f, 0.9f);
-                g_Renderer->DrawSolidRectSized(reedX + 3.0f, reedY + 17.0f, 3.0f, 16.0f, 0.42f, 0.49f, 0.25f, 0.9f);
+                if (reed % 3 == 0)
+                {
+                    g_Renderer->DrawShadow(reedX, reedY - 8.0f, 25.0f, 8.0f, 0.5f);
+                    g_Renderer->DrawModelAssembly("NATURE_FLOODPLAIN_REED_", reedX, reedY + 10.0f,
+                        22.0f, g_SceneTime, NULL, 0.98f, 1.0f, 0.77f, 10.0f, 0.0f, true);
+                }
             }
         }
         for (int region = 3; region < kRegionCount; ++region)
@@ -1230,6 +1263,22 @@ namespace
         g_Renderer->DrawProp(0, g_CompassAwake ? 2 : 0, sx, sy + 15.0f, 43.0f, 52.0f);
         if (g_CompassAwake) g_Renderer->AddPointLight(sx, sy + 15.0f, 220.0f, 1.0f, 0.55f, 0.20f, 0.52f);
 
+        // Scatter the authored rubble kit around the old settlement and show a
+        // modeled well at the village center. The kit's preview layout is
+        // normalized by its Blender staging origin.
+        for (int rubble = 0; rubble < 5; ++rubble)
+        {
+            const float rx = -740.0f + (rubble % 3) * 92.0f;
+            const float ry = 440.0f + (rubble / 3) * 86.0f;
+            WorldToScreen(rx, ry, &sx, &sy);
+            g_Renderer->DrawModel("PROP_WASTELAND_RUBBLE_0" + std::to_string(rubble),
+                sx, sy, 24.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+        }
+        WorldToScreen(RegionCenter(0).x + 190.0f, RegionCenter(0).y - 210.0f, &sx, &sy);
+        g_Renderer->DrawShadow(sx, sy - 7.0f, 44.0f, 18.0f, 0.50f);
+        g_Renderer->DrawModelAssembly("PROP_VILLAGE_WELL_", sx, sy + 5.0f, 19.0f,
+            g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 4.0f, 0.0f, true);
+
         DrawFarm();
         DrawSettlements();
         DrawResidents();
@@ -1240,14 +1289,14 @@ namespace
             WorldToScreen(g_WorldDrops[i].position.x, g_WorldDrops[i].position.y, &sx, &sy);
             g_Renderer->DrawShadow(sx, sy - 9.0f, 15.0f, 6.0f, 0.55f);
             if (g_WorldDrops[i].type == 0)
-                g_Renderer->DrawEllipse(sx, sy + 9.0f, 10.0f, 9.0f, 0.73f, 0.50f, 0.22f, 1.0f);
+                g_Renderer->DrawModelAssembly("DROP_SEED_", sx, sy + 8.0f, 18.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
             else if (g_WorldDrops[i].type == 1)
-            {
-                g_Renderer->DrawSolidRectSized(sx, sy + 9.0f, 5.0f, 12.0f, 0.32f, 0.72f, 0.66f, 1.0f);
-                g_Renderer->DrawEllipse(sx, sy + 9.0f, 4.0f, 8.0f, 0.80f, 0.95f, 0.72f, 1.0f);
-            }
+                g_Renderer->DrawModelAssembly("DROP_WEAPON_UPGRADE_", sx, sy + 8.0f, 18.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 9.0f, 0.0f, true);
             else
-                g_Renderer->DrawEllipse(sx, sy + 9.0f, 9.0f, 8.0f, 0.75f, 0.22f, 0.20f, 1.0f);
+                g_Renderer->DrawModelAssembly("DROP_HEALING_POTION_", sx, sy + 8.0f, 18.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 7.0f, 0.0f, true);
         }
 
         for (int i = 0; i < kSmallMonsterCount; ++i)
@@ -1262,9 +1311,16 @@ namespace
                     0.95f, 0.30f, 0.18f);
             }
             const float monsterPhase = g_SmallMonsterMoving[i] ? g_SmallMonsterMovePhase[i] : g_SceneTime * 1.8f;
-            g_Renderer->DrawProp(4, g_SmallMonsters[i].variant, sx, sy + 13.0f, 28.0f, 30.0f,
-                monsterPhase, g_SmallMonsterFacing[i], g_SmallMonsterWindup[i] > 0.0f,
-                g_SmallMonsterMoving[i]);
+            const int variant = g_SmallMonsters[i].variant;
+            if (variant == 0)
+                g_Renderer->DrawModel("MOB_THORNWOLF", sx, sy + 16.0f, 26.0f, monsterPhase,
+                    g_SmallMonsterMoving[i] ? "MOB_Run" : "MOB_Idle");
+            else if (variant == 1)
+                g_Renderer->DrawModel("MOB_MUDBACK_TORTOISE", sx, sy + 16.0f, 26.0f, monsterPhase,
+                    g_SmallMonsterMoving[i] ? "MOB_Walk" : "MOB_Idle");
+            else
+                g_Renderer->DrawModel("MOB_CINDER_VIPER", sx, sy + 16.0f, 26.0f, monsterPhase,
+                    g_SmallMonsterMoving[i] ? "MOB_Run" : "MOB_Idle");
             g_Renderer->DrawHudText(SmallMonsterName(g_SmallMonsters[i].variant),
                 sx + g_WindowWidth * 0.5f - 48.0f, g_WindowHeight * 0.5f - sy - 37.0f, 112.0f);
             g_Renderer->DrawSolidRectSized(sx, sy + 49.0f, 17.0f, 2.5f, 0.16f, 0.07f, 0.05f, 0.92f);
@@ -1276,8 +1332,8 @@ namespace
         {
             WorldToScreen(kMole.x, kMole.y, &sx, &sy);
             g_Renderer->DrawShadow(sx, sy - 19.0f, 39.0f, 15.0f, 0.68f);
-            g_Renderer->DrawCharacter(1, 0, static_cast<int>(g_SceneTime * 4.0f) % 4,
-                sx, sy + 22.0f, 39.0f, 47.0f, g_SceneTime * 2.0f, false, false);
+            g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", sx, sy + 12.0f, 27.0f,
+                g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
             g_Renderer->DrawTextBitmap(L"토토", sx + g_WindowWidth * 0.5f - 18.0f,
                 sy + g_WindowHeight * 0.5f + 66.0f);
         }
@@ -1311,9 +1367,10 @@ namespace
             float bossFacing = ((g_PlayerX - monsterX) - (g_PlayerY - monsterY)) * kInvSqrtTwo < 0.0f ? -1.0f : 1.0f;
             if (g_MonsterAttackState == MonsterCharging)
                 bossFacing = (g_MonsterChargeDirectionX - g_MonsterChargeDirectionY) < 0.0f ? -1.0f : 1.0f;
-            g_Renderer->DrawProp(3, (g_MonsterHealth < 3 || g_MonsterAttackState == MonsterCharging) ? 2 : 1,
-                sx, sy + 42.0f, 58.0f, 73.0f, g_SceneTime * 2.2f, bossFacing,
-                g_MonsterAttackState == MonsterTelegraph || g_MonsterAttackState == MonsterCharging);
+            g_Renderer->DrawModelAssembly("BOSS_GATEKEEPER_", sx, sy + 30.0f, 50.0f,
+                g_SceneTime * 2.2f, NULL,
+                (g_MonsterHealth < 3 || g_MonsterAttackState == MonsterCharging) ? 1.0f : 0.94f,
+                0.90f, 0.82f, 0.0f, -6.0f, true);
             if (g_MonsterHitTimer > 0.0f)
                 g_Renderer->AddPointLight(sx, sy + 38.0f, 125.0f, 1.0f, 0.54f, 0.20f, g_MonsterHitTimer * 2.6f);
             g_Renderer->DrawSolidRectSized(sx, sy + 96.0f, 31.0f, 4.0f, 0.20f, 0.08f, 0.06f, 0.92f);
@@ -1333,19 +1390,16 @@ namespace
 
         WorldToScreen(kSluice.x, kSluice.y, &sx, &sy);
         g_Renderer->DrawShadow(sx, sy - 20.0f, 57.0f, 21.0f, 0.72f);
-        g_Renderer->DrawProp(2, g_WaterFlowing ? 3 : 0, sx, sy + 32.0f, 62.0f, 74.0f);
+        g_Renderer->DrawModelAssembly("SITE_SLUICE_", sx, sy + 16.0f, 32.0f,
+            g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
         if (g_WaterFlowing) g_Renderer->AddPointLight(sx, sy + 25.0f, 245.0f, 0.22f, 0.77f, 0.84f, 0.36f);
 
         if (g_WaterFlowing)
         {
             WorldToScreen(kMistwoodGate.x, kMistwoodGate.y, &sx, &sy);
-            g_Renderer->DrawShadow(sx, sy - 14.0f, 65.0f, 20.0f, 0.75f);
-            g_Renderer->DrawSolidRectSized(sx - 42.0f, sy + 34.0f, 13.0f, 48.0f, 0.29f, 0.28f, 0.23f, 1.0f);
-            g_Renderer->DrawSolidRectSized(sx + 42.0f, sy + 34.0f, 13.0f, 48.0f, 0.29f, 0.28f, 0.23f, 1.0f);
-            g_Renderer->DrawSolidRectSized(sx, sy + 76.0f, 54.0f, 11.0f, 0.37f, 0.35f, 0.27f, 1.0f);
-            g_Renderer->DrawEllipse(sx, sy + 36.0f, 27.0f, 33.0f,
-                g_MistwoodEntered ? 0.27f : 0.22f, g_MistwoodEntered ? 0.68f : 0.48f,
-                g_MistwoodEntered ? 0.61f : 0.42f, g_MistwoodEntered ? 0.82f : 0.64f);
+            g_Renderer->DrawShadow(sx, sy - 14.0f, 78.0f, 24.0f, 0.75f);
+            g_Renderer->DrawModelAssembly("SITE_FOGWOOD_", sx, sy + 22.0f, 34.0f,
+                g_SceneTime, NULL, 1.0f, g_MistwoodEntered ? 1.0f : 0.88f, 0.92f, 0.0f, -5.0f, true);
             g_Renderer->DrawHudText(g_MistwoodEntered ? L"안개숲 관문" : L"안개숲 관문 · G 조사",
                 sx + g_WindowWidth * 0.5f - 42.0f,
                 g_WindowHeight * 0.5f - sy - 91.0f, 110.0f);
@@ -1363,17 +1417,12 @@ namespace
 
             WorldToScreen(kMistwoodValve.x, kMistwoodValve.y, &sx, &sy);
             // A clear stone arch marks the passage into the floodplain.
-            g_Renderer->DrawShadow(sx, sy - 12.0f, 92.0f, 23.0f, 0.76f);
-            g_Renderer->DrawSolidRectSized(sx - 57.0f, sy + 47.0f, 15.0f, 91.0f, 0.30f, 0.32f, 0.29f, 1.0f);
-            g_Renderer->DrawSolidRectSized(sx + 57.0f, sy + 47.0f, 15.0f, 91.0f, 0.30f, 0.32f, 0.29f, 1.0f);
-            g_Renderer->DrawSolidRectSized(sx, sy + 96.0f, 72.0f, 15.0f, 0.41f, 0.39f, 0.31f, 1.0f);
-            g_Renderer->DrawEllipse(sx, sy + 48.0f, 37.0f, 42.0f,
-                g_FloodplainEntered ? 0.24f : 0.26f,
-                g_FloodplainEntered ? 0.66f : 0.54f,
-                g_FloodplainEntered ? 0.61f : 0.48f, 0.70f);
+            g_Renderer->DrawShadow(sx, sy - 13.0f, 91.0f, 26.0f, 0.76f);
+            g_Renderer->DrawModelAssembly("SITE_FLOODPLAIN_", sx, sy + 26.0f, 34.0f,
+                g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, -10.0f, true);
             g_Renderer->DrawShadow(sx, sy - 10.0f, 56.0f, 18.0f, 0.70f);
-            g_Renderer->DrawSolidRectSized(sx, sy + 18.0f, 54.0f, 28.0f, 0.31f, 0.34f, 0.28f, 1.0f);
-            g_Renderer->DrawSolidRectSized(sx, sy + 15.0f, 38.0f, 8.0f, 0.39f, 0.43f, 0.34f, 1.0f);
+            g_Renderer->DrawModelAssembly("SITE_FLOODPLAIN_", sx, sy + 22.0f, 26.0f,
+                g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, -10.0f, true);
             g_Renderer->DrawEllipse(sx, sy + 15.0f, 12.0f, 12.0f,
                 g_QuestStep >= 10 && g_PlayerLevel >= 10 ? 0.25f : 0.38f, 0.73f, 0.69f, 0.95f);
             g_Renderer->AddPointLight(sx, sy + 15.0f, 150.0f, 0.26f, 0.75f, 0.69f, 0.25f);
@@ -1483,10 +1532,18 @@ namespace
         }
         if (g_PlayerHitFlash > 0.0f && static_cast<int>(g_PlayerHitFlash * 30.0f) % 2 == 0)
             g_Renderer->AddPointLight(sx, sy + 20.0f, 110.0f, 1.0f, 0.10f, 0.08f, 0.72f);
-        // Keep the original portrait display ratio and align each pose by its feet.
-        const int playerDirection = g_PlayerAttackTimer > 0.0f ? g_PlayerAttackDirection : g_PlayerDirection;
-        g_Renderer->DrawCharacter(0, playerDirection, playerFrame, playerDrawX, playerDrawY, 42.0f, 56.0f,
-            g_WalkTime * 10.0f, g_IsMoving, g_PlayerAttackTimer > 0.0f);
+        const char* playerAnimation = g_IsMoving ? "NPC_Walk" : "NPC_Idle";
+        const float playerAnimationTime = g_IsMoving ? g_WalkTime : g_SceneTime;
+        const float playerYaw = FacingYaw(g_PlayerDirection);
+        g_Renderer->DrawModel("NPC_BODY_MALE_BASE", playerDrawX, playerDrawY, 34.0f,
+            playerAnimationTime, playerAnimation, 0.88f, 0.97f, 0.96f,
+            0.0f, 0.0f, false, playerYaw, true);
+        g_Renderer->DrawModel("NPC_OUTFIT_PANTS_WORKWEAR", playerDrawX, playerDrawY, 34.0f,
+            playerAnimationTime, playerAnimation, 1.0f, 1.0f, 1.0f,
+            0.0f, 0.0f, false, playerYaw, true);
+        g_Renderer->DrawModel("NPC_HAIR_SHORT_BROWN", playerDrawX, playerDrawY, 34.0f,
+            playerAnimationTime, playerAnimation, 1.0f, 1.0f, 1.0f,
+            0.0f, 0.0f, false, playerYaw, true);
         if (g_AttackFlash > 0.0f)
         {
             g_Renderer->AddPointLight(sx + g_PlayerAttackFacingX * 44.0f,
@@ -1508,8 +1565,9 @@ namespace
                 g_Renderer->DrawCombatEffect(1, totoSX, totoSY - 8.0f,
                     72.0f, 54.0f, 0.0f, dustPulse);
                 if (progress > 0.72f)
-                    g_Renderer->DrawCharacter(1, 0, static_cast<int>(g_SceneTime * 8.0f) % 4,
-                        totoSX, totoSY + 20.0f, 39.0f, 46.0f, g_SceneTime * 13.0f, true, true);
+                    g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", totoSX, totoSY + 12.0f, 27.0f,
+                        g_SceneTime, NULL, 1.0f, 0.96f, 0.88f, 0.0f, 0.0f, true,
+                        g_TotoFacingYaw);
             }
             else
             {
@@ -1521,11 +1579,10 @@ namespace
                 }
                 WorldToScreen(totoWorldX, totoWorldY, &totoSX, &totoSY);
                 g_Renderer->DrawShadow(totoSX, totoSY - 18.0f, 38.0f, 15.0f, 0.73f);
-                const int totoDirection = g_TotoFollowing ? g_PlayerDirection : 0;
-                g_Renderer->DrawCharacter(1, totoDirection, static_cast<int>(g_SceneTime * 4.0f) % 4,
-                    totoSX, totoSY + 20.0f, 39.0f, 46.0f,
-                    g_TotoFollowing && g_IsMoving ? g_WalkTime * 11.0f : g_SceneTime * 1.7f,
-                    g_TotoFollowing && g_IsMoving, false);
+                g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", totoSX, totoSY + 12.0f, 27.0f,
+                    g_TotoFollowing && g_IsMoving ? g_WalkTime : g_SceneTime,
+                    NULL, 1.0f, 0.96f, 0.88f, 0.0f, 0.0f, true,
+                    g_TotoFacingYaw);
             }
             if (g_TotoImpactTimer > 0.0f)
             {
@@ -2293,13 +2350,18 @@ namespace
         }
     }
 
-    void Update(int)
+    void Update()
     {
-        const int now = glutGet(GLUT_ELAPSED_TIME);
+        const int now = static_cast<int>(glfwGetTime() * 1000.0);
         float dt = static_cast<float>(now - g_LastUpdateTime) / 1000.0f;
         g_LastUpdateTime = now;
         if (dt > 0.05f) dt = 0.05f;
         g_SceneTime += dt;
+        const float totoYawDelta = FacingYaw(g_PlayerDirection) - g_TotoFacingYaw;
+        float wrappedTotoYawDelta = totoYawDelta;
+        while (wrappedTotoYawDelta > 3.14159265f) wrappedTotoYawDelta -= 6.2831853f;
+        while (wrappedTotoYawDelta < -3.14159265f) wrappedTotoYawDelta += 6.2831853f;
+        g_TotoFacingYaw += ClampFloat(wrappedTotoYawDelta, -6.0f * dt, 6.0f * dt);
         UpdateTownMigration(dt);
         g_MonitorWriteTimer -= dt;
         if (g_MonitorWriteTimer <= 0.0f)
@@ -2312,10 +2374,10 @@ namespace
         UpdateAmbientMonsterSpawning(dt);
 
         float sx = 0.0f, sy = 0.0f;
-        if (g_Keys['w'] || g_Keys['W'] || g_SpecialKeys[GLUT_KEY_UP]) sy += 1.0f;
-        if (g_Keys['s'] || g_Keys['S'] || g_SpecialKeys[GLUT_KEY_DOWN]) sy -= 1.0f;
-        if (g_Keys['a'] || g_Keys['A'] || g_SpecialKeys[GLUT_KEY_LEFT]) sx -= 1.0f;
-        if (g_Keys['d'] || g_Keys['D'] || g_SpecialKeys[GLUT_KEY_RIGHT]) sx += 1.0f;
+        if (g_Keys['w'] || g_Keys['W'] || g_SpecialKeys[GLFW_KEY_UP]) sy += 1.0f;
+        if (g_Keys['s'] || g_Keys['S'] || g_SpecialKeys[GLFW_KEY_DOWN]) sy -= 1.0f;
+        if (g_Keys['a'] || g_Keys['A'] || g_SpecialKeys[GLFW_KEY_LEFT]) sx -= 1.0f;
+        if (g_Keys['d'] || g_Keys['D'] || g_SpecialKeys[GLFW_KEY_RIGHT]) sx += 1.0f;
         g_IsMoving = sx != 0.0f || sy != 0.0f;
         if (g_IsMoving)
         {
@@ -2336,8 +2398,8 @@ namespace
                 g_PlayerY = previousY;
             }
             g_FacingX = sx; g_FacingY = sy; g_WalkTime += dt;
-            if (std::abs(sx) > std::abs(sy)) g_PlayerDirection = sx < 0.0f ? 1 : 2;
-            else g_PlayerDirection = sy < 0.0f ? 0 : 3;
+            const int newDirection = std::abs(sx) > std::abs(sy) ? (sx < 0.0f ? 1 : 2) : (sy < 0.0f ? 0 : 3);
+            g_PlayerDirection = newDirection;
         }
         const float backdropHalfWidth = UnlockedRegionHalfWidth();
         const float backdropHalfHeight = UnlockedRegionHalfHeight();
@@ -2386,8 +2448,6 @@ namespace
                 g_WorldDrops[i].active = false;
             }
         }
-        glutPostRedisplay();
-        glutTimerFunc(16, Update, 0);
     }
 
     void RenderScene()
@@ -2396,7 +2456,6 @@ namespace
         {
             glClearColor(0.16f, 0.13f, 0.10f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            glutSwapBuffers();
             LogPerformanceFrame(0);
             return;
         }
@@ -2405,13 +2464,11 @@ namespace
         g_Renderer->Present(g_SceneTime);
         DrawFrontierFog();
         DrawHud();
-        glutSwapBuffers();
         LogPerformanceFrame(g_Renderer->GetDrawCallsThisFrame());
     }
 
     void KeyDown(unsigned char key, int, int)
     {
-        if (key == 27) glutLeaveMainLoop();
         const bool wasDown = key < 256 ? g_Keys[key] : false;
         g_Keys[key] = true;
         if (!wasDown && g_MoleRescued && key >= '1' && key <= '3')
@@ -2442,53 +2499,100 @@ namespace
             g_ItemNoticeTimer = 2.5f;
         }
         if (!wasDown && key == ' ') Attack();
-        glutPostRedisplay();
     }
-    void KeyUp(unsigned char key, int, int) { g_Keys[key] = false; }
-    void SpecialDown(int key, int, int) { if (key >= 0 && key < 256) g_SpecialKeys[key] = true; }
-    void SpecialUp(int key, int, int) { if (key >= 0 && key < 256) g_SpecialKeys[key] = false; }
+    void KeyUp(unsigned char key) { g_Keys[key] = false; }
     void Reshape(int width, int height)
     {
         g_WindowWidth = width > 0 ? width : 1;
         g_WindowHeight = height > 0 ? height : 1;
         glViewport(0, 0, g_WindowWidth, g_WindowHeight);
         if (g_Renderer) g_Renderer->Resize(g_WindowWidth, g_WindowHeight);
-        glutPostRedisplay();
+    }
+    void FramebufferSizeCallback(GLFWwindow*, int width, int height) { Reshape(width, height); }
+    void KeyCallback(GLFWwindow* window, int key, int, int action, int)
+    {
+        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+        {
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
+            return;
+        }
+        if (key == GLFW_KEY_UP || key == GLFW_KEY_DOWN || key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT)
+        {
+            if (action == GLFW_PRESS || action == GLFW_REPEAT) g_SpecialKeys[key] = true;
+            else if (action == GLFW_RELEASE) g_SpecialKeys[key] = false;
+            return;
+        }
+        if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)
+        {
+            const unsigned char ascii = static_cast<unsigned char>('a' + key - GLFW_KEY_A);
+            if (action == GLFW_PRESS) KeyDown(ascii, 0, 0);
+            else if (action == GLFW_RELEASE) KeyUp(ascii);
+        }
+        else if ((key >= GLFW_KEY_0 && key <= GLFW_KEY_9) || key == GLFW_KEY_SPACE)
+        {
+            const unsigned char ascii = key == GLFW_KEY_SPACE ? ' ' : static_cast<unsigned char>('0' + key - GLFW_KEY_0);
+            if (action == GLFW_PRESS) KeyDown(ascii, 0, 0);
+            else if (action == GLFW_RELEASE) KeyUp(ascii);
+        }
     }
 }
 
-int main(int argc, char** argv)
+int main()
 {
     InitializeTownResidents();
-    glutInit(&argc, argv);
-    glutInitDisplayMode(GLUT_DEPTH | GLUT_DOUBLE | GLUT_RGBA);
-    glutInitWindowPosition(80, 60);
-    glutInitWindowSize(kInitialWindowWidth, kInitialWindowHeight);
-    char title[256] = {};
-    WideCharToMultiByte(CP_ACP, 0, L"생명의 경작자 - 잿바람 변경지", -1, title, sizeof(title), NULL, NULL);
-    glutCreateWindow(title);
-    glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_GLUTMAINLOOP_RETURNS);
-
+    if (!glfwInit())
+    {
+        std::cerr << "GLFW initialization failed. Check the platform OpenGL/window-system dependencies." << std::endl;
+        return 1;
+    }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_DEPTH_BITS, 24);
+#if defined(__APPLE__)
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#endif
+    GLFWwindow* window = glfwCreateWindow(kInitialWindowWidth, kInitialWindowHeight,
+        u8"생명의 경작자 - 잿바람 변경지", NULL, NULL);
+    if (!window)
+    {
+        std::cerr << "GLFW window creation failed. A desktop OpenGL 3.3 driver is required." << std::endl;
+        glfwTerminate();
+        return 1;
+    }
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
+    glewExperimental = GL_TRUE;
     const GLenum glewStatus = glewInit();
     if (glewStatus != GLEW_OK)
         std::cerr << "GLEW initialization failed: " << glewGetErrorString(glewStatus) << std::endl;
     else
         std::cout << "OpenGL: " << glGetString(GL_VERSION) << std::endl;
+    // GLEW may emit GL_INVALID_ENUM while probing a core profile context.
+    glGetError();
+
+    glfwSetKeyCallback(window, KeyCallback);
+    glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+    int framebufferWidth = 0, framebufferHeight = 0;
+    glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+    Reshape(framebufferWidth, framebufferHeight);
 
     g_Renderer = new Renderer(g_WindowWidth, g_WindowHeight);
     if (!g_Renderer->IsInitialized())
         std::cerr << "Renderer initialization failed. See shader path diagnostics above." << std::endl;
-    if (!g_Renderer->LoadModelAssets("Assets\\Models\\model_assets.txt"))
-        std::cerr << "[ModelLoader] No model assets were loaded; check Assets\\Models\\model_assets.txt." << std::endl;
-    glutDisplayFunc(RenderScene);
-    glutReshapeFunc(Reshape);
-    glutKeyboardFunc(KeyDown);
-    glutKeyboardUpFunc(KeyUp);
-    glutSpecialFunc(SpecialDown);
-    glutSpecialUpFunc(SpecialUp);
-    g_LastUpdateTime = glutGet(GLUT_ELAPSED_TIME);
-    glutTimerFunc(16, Update, 0);
-    glutMainLoop();
+    if (!g_Renderer->LoadModelAssets("Assets/Models/model_assets.txt"))
+        std::cerr << "[ModelLoader] No model assets were loaded; check Assets/Models/model_assets.txt." << std::endl;
+    g_LastUpdateTime = static_cast<int>(glfwGetTime() * 1000.0);
+    while (!glfwWindowShouldClose(window))
+    {
+        Update();
+        RenderScene();
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
     delete g_Renderer;
+    g_Renderer = NULL;
+    glfwDestroyWindow(window);
+    glfwTerminate();
     return 0;
 }

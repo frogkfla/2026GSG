@@ -1,15 +1,119 @@
-#include "stdafx.h"
-#include <windows.h>
-#undef DrawText
 #include "Renderer.h"
+#include "Platform.h"
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "../../third_party/stb_truetype.h"
+#include <filesystem>
+#include <fstream>
 #include <vector>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstddef>
+#include <sstream>
 
 namespace
 {
     const int kTextureSize = 64;
+
+    struct Matrix4 { float value[16]; };
+
+    void IdentityMatrix(float matrix[16])
+    {
+        std::fill(matrix, matrix + 16, 0.0f);
+        matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1.0f;
+    }
+
+    void MultiplyMatrix(const float a[16], const float b[16], float result[16])
+    {
+        Matrix4 output = {};
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row)
+                for (int k = 0; k < 4; ++k)
+                    output.value[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
+        std::copy(output.value, output.value + 16, result);
+    }
+
+    void ComposeNodeMatrix(const ModelAssets::NodeTransform& node, float matrix[16])
+    {
+        const float x = node.rotation[0], y = node.rotation[1], z = node.rotation[2], w = node.rotation[3];
+        const float sx = node.scale[0], sy = node.scale[1], sz = node.scale[2];
+        IdentityMatrix(matrix);
+        matrix[0] = (1.0f - 2.0f * (y * y + z * z)) * sx;
+        matrix[1] = (2.0f * (x * y + z * w)) * sx;
+        matrix[2] = (2.0f * (x * z - y * w)) * sx;
+        matrix[4] = (2.0f * (x * y - z * w)) * sy;
+        matrix[5] = (1.0f - 2.0f * (x * x + z * z)) * sy;
+        matrix[6] = (2.0f * (y * z + x * w)) * sy;
+        matrix[8] = (2.0f * (x * z + y * w)) * sz;
+        matrix[9] = (2.0f * (y * z - x * w)) * sz;
+        matrix[10] = (1.0f - 2.0f * (x * x + y * y)) * sz;
+        matrix[12] = node.translation[0];
+        matrix[13] = node.translation[1];
+        matrix[14] = node.translation[2];
+    }
+
+    void BuildNodeMatrix(std::size_t index, const std::vector<ModelAssets::NodeTransform>& nodes,
+        std::vector<Matrix4>& globals, std::vector<unsigned char>& state)
+    {
+        if (index >= nodes.size() || state[index] == 2) return;
+        if (state[index] == 1) { IdentityMatrix(globals[index].value); state[index] = 2; return; }
+        state[index] = 1;
+        Matrix4 local = {};
+        ComposeNodeMatrix(nodes[index], local.value);
+        if (nodes[index].parent >= 0 && static_cast<std::size_t>(nodes[index].parent) < nodes.size())
+        {
+            const std::size_t parent = static_cast<std::size_t>(nodes[index].parent);
+            BuildNodeMatrix(parent, nodes, globals, state);
+            MultiplyMatrix(globals[parent].value, local.value, globals[index].value);
+        }
+        else std::copy(local.value, local.value + 16, globals[index].value);
+        state[index] = 2;
+    }
+
+    void TransformPosition(const float matrix[16], const float input[3], float output[3])
+    {
+        for (int row = 0; row < 3; ++row)
+            output[row] = matrix[row] * input[0] + matrix[4 + row] * input[1] +
+                matrix[8 + row] * input[2] + matrix[12 + row];
+    }
+
+    void TransformNormal(const float matrix[16], const float input[3], float output[3])
+    {
+        for (int row = 0; row < 3; ++row)
+            output[row] = matrix[row] * input[0] + matrix[4 + row] * input[1] + matrix[8 + row] * input[2];
+    }
+
+    bool LoadFont(stbtt_fontinfo* font)
+    {
+        static std::vector<unsigned char> cachedBytes;
+        static stbtt_fontinfo cachedFont = {};
+        static bool attempted = false;
+        static bool loaded = false;
+        if (!attempted)
+        {
+            attempted = true;
+            const std::string root = Platform::ExecutableDirectoryUtf8();
+            const std::string paths[] = {
+                root + "/Assets/Fonts/NotoSansKR.ttf",
+                "Assets/Fonts/NotoSansKR.ttf",
+                "BaseProject_SE/SimpleGame/Assets/Fonts/NotoSansKR.ttf"
+            };
+            for (std::size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+            {
+                std::ifstream file(std::filesystem::u8path(paths[i]), std::ios::binary);
+                if (!file) continue;
+                cachedBytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+                if (!cachedBytes.empty() && stbtt_InitFont(&cachedFont, &cachedBytes[0], 0))
+                {
+                    loaded = true;
+                    break;
+                }
+            }
+        }
+        if (!loaded) return false;
+        *font = cachedFont;
+        return true;
+    }
 
     unsigned char ClampColor(int value)
     {
@@ -29,10 +133,18 @@ Renderer::~Renderer()
     if (m_SolidRectShader != 0) glDeleteProgram(m_SolidRectShader);
     if (m_MaterialShader != 0) glDeleteProgram(m_MaterialShader);
     if (m_PostProcessShader != 0) glDeleteProgram(m_PostProcessShader);
+    if (m_ModelShader != 0) glDeleteProgram(m_ModelShader);
     if (m_RenderTarget != 0) glDeleteFramebuffers(1, &m_RenderTarget);
     if (m_SceneTexture != 0) glDeleteTextures(1, &m_SceneTexture);
     if (m_SceneDepth != 0) glDeleteRenderbuffers(1, &m_SceneDepth);
     glDeleteTextures(5, m_MaterialTextures);
+    if (m_VertexArray != 0) glDeleteVertexArrays(1, &m_VertexArray);
+	for (std::map<std::string, std::vector<CachedModelPrimitive> >::iterator mesh = m_ModelMeshes.begin(); mesh != m_ModelMeshes.end(); ++mesh)
+		for (std::size_t i = 0; i < mesh->second.size(); ++i)
+		{
+			if (mesh->second[i].vertexBuffer) glDeleteBuffers(1, &mesh->second[i].vertexBuffer);
+			if (mesh->second[i].indexBuffer) glDeleteBuffers(1, &mesh->second[i].indexBuffer);
+		}
 
     for (std::map<std::wstring, CachedTextTexture>::iterator it = m_TextTextures.begin(); it != m_TextTextures.end(); ++it)
         if (it->second.texture != 0) glDeleteTextures(1, &it->second.texture);
@@ -40,18 +152,23 @@ Renderer::~Renderer()
 
 void Renderer::Initialize(int windowSizeX, int windowSizeY)
 {
+    // OpenGL core profile requires a bound VAO for vertex attribute setup and draws.
+    glGenVertexArrays(1, &m_VertexArray);
+    glBindVertexArray(m_VertexArray);
+
     m_WindowSizeX = windowSizeX > 0 ? static_cast<unsigned int>(windowSizeX) : 1;
     m_WindowSizeY = windowSizeY > 0 ? static_cast<unsigned int>(windowSizeY) : 1;
 
     m_SolidRectShader = CompileShaders("SolidRect.vs", "SolidRect.fs");
     m_MaterialShader = CompileShaders("Material.vs", "Material.fs");
     m_PostProcessShader = CompileShaders("PostProcess.vs", "PostProcess.fs");
+	m_ModelShader = CompileModelShader();
     CreateMeshCache();
     CreateMaterialTextures();
     CreateRenderTarget();
 
-    m_Initialized = m_SolidRectShader != 0 && m_MaterialShader != 0 &&
-        m_PostProcessShader != 0 && m_MeshCache.find("quad") != m_MeshCache.end() &&
+    m_Initialized = m_VertexArray != 0 && m_SolidRectShader != 0 && m_MaterialShader != 0 &&
+        m_PostProcessShader != 0 && m_ModelShader != 0 && m_MeshCache.find("quad") != m_MeshCache.end() &&
         m_MeshCache.find("ellipse") != m_MeshCache.end() && m_RenderTarget != 0;
     if (!m_Initialized)
         std::cerr << "Renderer initialization incomplete. Some shaders or framebuffer resources are unavailable." << std::endl;
@@ -71,11 +188,251 @@ bool Renderer::LoadModelAssets(const std::string& catalogPath)
         const std::vector<ModelAssets::ModelAsset>& assets = m_ModelAssetLoader.GetAssets();
         for (std::size_t i = 0; i < assets.size(); ++i) clipCount += assets[i].animations.size();
         std::cout << "[ModelLoader] Loaded " << assets.size() << " model meshes and " << clipCount << " animation clips." << std::endl;
+		for (std::size_t ai = 0; ai < assets.size(); ++ai)
+		{
+			const ModelAssets::ModelAsset& asset = assets[ai];
+			const bool canPreTransform = asset.skinIndex < 0 || asset.animations.empty();
+			std::vector<Matrix4> restNodeGlobals(asset.nodes.size());
+			std::vector<unsigned char> restNodeState(asset.nodes.size(), 0);
+			if (canPreTransform)
+				for (std::size_t ni = 0; ni < asset.nodes.size(); ++ni)
+					BuildNodeMatrix(ni, asset.nodes, restNodeGlobals, restNodeState);
+			std::vector<CachedModelPrimitive> cachedPrimitives;
+			for (std::size_t pi = 0; pi < asset.primitives.size(); ++pi)
+			{
+				const ModelAssets::Primitive& primitive = asset.primitives[pi];
+				CachedModelPrimitive cached = {};
+				cached.indexCount = static_cast<GLsizei>(primitive.indices.size());
+				cached.preTransformed = canPreTransform && asset.meshNodeIndex >= 0 &&
+					static_cast<std::size_t>(asset.meshNodeIndex) < restNodeGlobals.size();
+				std::copy(primitive.baseColor, primitive.baseColor + 4, cached.baseColor);
+				cached.bounds[0] = cached.bounds[2] = cached.bounds[4] = 1.0e30f;
+				cached.bounds[1] = cached.bounds[3] = cached.bounds[5] = -1.0e30f;
+				for (std::size_t vi = 0; vi < primitive.vertices.size(); ++vi)
+					for (int axis = 0; axis < 3; ++axis)
+					{
+						cached.bounds[axis * 2] = std::min(cached.bounds[axis * 2], primitive.vertices[vi].position[axis]);
+						cached.bounds[axis * 2 + 1] = std::max(cached.bounds[axis * 2 + 1], primitive.vertices[vi].position[axis]);
+					}
+				std::vector<ModelAssets::Vertex> initialVertices = primitive.vertices;
+				if (cached.preTransformed)
+					for (std::size_t vi = 0; vi < initialVertices.size(); ++vi)
+					{
+						float position[3] = {}, normal[3] = {};
+						TransformPosition(restNodeGlobals[asset.meshNodeIndex].value, primitive.vertices[vi].position, position);
+						TransformNormal(restNodeGlobals[asset.meshNodeIndex].value, primitive.vertices[vi].normal, normal);
+						for (int axis = 0; axis < 3; ++axis)
+						{
+							initialVertices[vi].position[axis] = position[axis];
+							initialVertices[vi].normal[axis] = normal[axis];
+						}
+					}
+				glGenBuffers(1, &cached.vertexBuffer);
+				glBindBuffer(GL_ARRAY_BUFFER, cached.vertexBuffer);
+				glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(initialVertices.size() * sizeof(ModelAssets::Vertex)),
+					initialVertices.empty() ? NULL : &initialVertices[0], GL_STATIC_DRAW);
+				glGenBuffers(1, &cached.indexBuffer);
+				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cached.indexBuffer);
+				glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(primitive.indices.size() * sizeof(std::uint32_t)),
+					primitive.indices.empty() ? NULL : &primitive.indices[0], GL_STATIC_DRAW);
+				cachedPrimitives.push_back(cached);
+			}
+			m_ModelMeshes[asset.id] = cachedPrimitives;
+			float minBounds[3] = { 1.0e30f, 1.0e30f, 1.0e30f };
+			float maxBounds[3] = { -1.0e30f, -1.0e30f, -1.0e30f };
+			for (std::size_t pi = 0; pi < cachedPrimitives.size(); ++pi)
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					minBounds[axis] = std::min(minBounds[axis], cachedPrimitives[pi].bounds[axis * 2]);
+					maxBounds[axis] = std::max(maxBounds[axis], cachedPrimitives[pi].bounds[axis * 2 + 1]);
+				}
+			const float largestExtent = std::max(maxBounds[0] - minBounds[0], std::max(maxBounds[1] - minBounds[1], maxBounds[2] - minBounds[2]));
+			m_ModelScales[asset.id] = largestExtent > 0.0f ? 2.0f / largestExtent : 1.0f;
+		}
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     }
     const std::vector<std::string>& errors = m_ModelAssetLoader.GetErrors();
     for (std::size_t i = 0; i < errors.size(); ++i)
         std::cerr << "[ModelLoader] " << errors[i] << std::endl;
     return loaded;
+}
+
+GLuint Renderer::CompileModelShader()
+{
+	std::string vertexSource, fragmentSource;
+	if (!ReadFile("Model.vs", &vertexSource) || !ReadFile("Model.fs", &fragmentSource)) return 0;
+	const GLuint program = glCreateProgram();
+	const GLenum types[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
+	const char* sources[2] = { vertexSource.c_str(), fragmentSource.c_str() };
+	GLuint shaders[2] = {};
+	for (int i = 0; i < 2; ++i)
+	{
+		shaders[i] = glCreateShader(types[i]);
+		glShaderSource(shaders[i], 1, &sources[i], NULL);
+		glCompileShader(shaders[i]);
+		GLint compiled = GL_FALSE;
+		glGetShaderiv(shaders[i], GL_COMPILE_STATUS, &compiled);
+		if (compiled != GL_TRUE)
+		{
+			char log[2048] = {};
+			glGetShaderInfoLog(shaders[i], sizeof(log), NULL, log);
+			std::cerr << "Model shader compilation failed: " << log << std::endl;
+			glDeleteShader(shaders[0]); glDeleteShader(shaders[1]); glDeleteProgram(program);
+			return 0;
+		}
+		glAttachShader(program, shaders[i]);
+	}
+	glLinkProgram(program);
+	GLint linked = GL_FALSE;
+	glGetProgramiv(program, GL_LINK_STATUS, &linked);
+	glDeleteShader(shaders[0]); glDeleteShader(shaders[1]);
+	if (linked != GL_TRUE)
+	{
+		char log[2048] = {};
+		glGetProgramInfoLog(program, sizeof(log), NULL, log);
+		std::cerr << "Model shader link failed: " << log << std::endl;
+		glDeleteProgram(program);
+		return 0;
+	}
+	return program;
+}
+
+void Renderer::DrawModel(const std::string& assetId, float x, float y, float size, float timeSeconds,
+	const char* animationName, float tintR, float tintG, float tintB,
+	float originX, float originZ, bool isometric, float yawRadians, bool loopAnimation)
+{
+	const ModelAssets::ModelAsset* asset = GetModelAsset(assetId);
+	std::map<std::string, std::vector<CachedModelPrimitive> >::const_iterator cached = m_ModelMeshes.find(assetId);
+	if (!asset || cached == m_ModelMeshes.end() || size <= 0.0f || asset->meshNodeIndex < 0) return;
+	const float screenPadding = size * 3.0f + 24.0f;
+	if (x < -static_cast<float>(m_WindowSizeX) * 0.5f - screenPadding ||
+		x > static_cast<float>(m_WindowSizeX) * 0.5f + screenPadding ||
+		y < -static_cast<float>(m_WindowSizeY) * 0.5f - screenPadding ||
+		y > static_cast<float>(m_WindowSizeY) * 0.5f + screenPadding) return;
+	std::vector<ModelAssets::NodeTransform> pose = asset->nodes;
+	if (animationName && asset->skinIndex >= 0)
+		m_ModelAssetLoader.SampleAnimation(assetId, animationName, timeSeconds, &pose, loopAnimation);
+	std::vector<Matrix4> nodeGlobals(pose.size());
+	std::vector<unsigned char> nodeState(pose.size(), 0);
+	for (std::size_t i = 0; i < pose.size(); ++i) BuildNodeMatrix(i, pose, nodeGlobals, nodeState);
+	std::vector<Matrix4> jointMatrices(asset->bones.size());
+	for (std::size_t i = 0; i < asset->bones.size(); ++i)
+	{
+		const int nodeIndex = asset->bones[i].nodeIndex;
+		if (nodeIndex >= 0 && static_cast<std::size_t>(nodeIndex) < nodeGlobals.size())
+			MultiplyMatrix(nodeGlobals[nodeIndex].value, asset->bones[i].inverseBindMatrix, jointMatrices[i].value);
+		else IdentityMatrix(jointMatrices[i].value);
+	}
+	// Static Blender rigs (such as Toto and the Gatekeeper) have skin bindings
+	// but no animation clips. Their exported mesh vertices already represent the
+	// authored rest pose; applying joint matrices without a sampled pose can
+	// rotate/offset those rigid parts. Only skin assets that contain animation
+	// data; static assets use their node transforms below.
+	const bool useSkinning = asset->skinIndex >= 0 && !jointMatrices.empty() && !asset->animations.empty();
+	const float pixelsPerMeter = size * (30.0f / 34.0f);
+	float mvp[16] = {};
+	const float diagonal = isometric ? 0.70710678118f : 0.0f;
+	mvp[0] = pixelsPerMeter * (isometric ? diagonal : 1.0f) * 2.0f / m_WindowSizeX;
+	mvp[5] = pixelsPerMeter * 2.0f / m_WindowSizeY;
+	if (isometric)
+	{
+		// GLB uses Y-up. Keep Y as vertical height, and project the ground
+		// plane (X/Z) onto the two diagonal screen axes. The old matrix mixed
+		// Y into screen X and treated Z as height, making upright assets appear
+		// laid over on their side.
+		mvp[1] = pixelsPerMeter * diagonal * 2.0f / m_WindowSizeY;
+		mvp[8] = pixelsPerMeter * diagonal * 2.0f / m_WindowSizeX;
+		mvp[9] = -pixelsPerMeter * diagonal * 2.0f / m_WindowSizeY;
+		mvp[12] = 2.0f * (x + m_WindowSizeX * 0.5f - (originX + originZ) * diagonal * pixelsPerMeter) / m_WindowSizeX - 1.0f;
+		mvp[13] = 2.0f * (y + m_WindowSizeY * 0.5f - (originX - originZ) * diagonal * pixelsPerMeter) / m_WindowSizeY - 1.0f;
+	}
+	else
+	{
+		mvp[12] = 2.0f * (x + m_WindowSizeX * 0.5f - originX * pixelsPerMeter) / m_WindowSizeX - 1.0f;
+		mvp[13] = 2.0f * (y + m_WindowSizeY * 0.5f + originZ * 0.0f) / m_WindowSizeY - 1.0f;
+	}
+	mvp[15] = 1.0f;
+	glUseProgram(m_ModelShader);
+	glUniformMatrix4fv(glGetUniformLocation(m_ModelShader, "u_MVP"), 1, GL_FALSE, mvp);
+	glUniform1f(glGetUniformLocation(m_ModelShader, "u_Yaw"), yawRadians);
+	glUniform3f(glGetUniformLocation(m_ModelShader, "u_Tint"), tintR, tintG, tintB);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	for (std::size_t i = 0; i < cached->second.size(); ++i)
+	{
+		const CachedModelPrimitive& primitive = cached->second[i];
+		glUniform4f(glGetUniformLocation(m_ModelShader, "u_Color"), primitive.baseColor[0], primitive.baseColor[1], primitive.baseColor[2], primitive.baseColor[3]);
+		const ModelAssets::Primitive& source = asset->primitives[i];
+		if (!primitive.preTransformed)
+		{
+			std::vector<ModelAssets::Vertex> skinned = source.vertices;
+			if (useSkinning)
+			for (std::size_t vertexIndex = 0; vertexIndex < skinned.size(); ++vertexIndex)
+			{
+				const ModelAssets::Vertex& original = source.vertices[vertexIndex];
+				ModelAssets::Vertex& output = skinned[vertexIndex];
+				float position[3] = {}, normal[3] = {};
+				for (int influence = 0; influence < 4; ++influence)
+				{
+					const std::size_t joint = original.joints[influence];
+					const float weight = original.weights[influence];
+					if (joint >= jointMatrices.size() || weight <= 0.0f) continue;
+					float transformedPosition[3] = {}, transformedNormal[3] = {};
+					TransformPosition(jointMatrices[joint].value, original.position, transformedPosition);
+					TransformNormal(jointMatrices[joint].value, original.normal, transformedNormal);
+					for (int axis = 0; axis < 3; ++axis)
+					{
+						position[axis] += transformedPosition[axis] * weight;
+						normal[axis] += transformedNormal[axis] * weight;
+					}
+				}
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					output.position[axis] = position[axis];
+					output.normal[axis] = normal[axis];
+				}
+			}
+			else
+			for (std::size_t vertexIndex = 0; vertexIndex < skinned.size(); ++vertexIndex)
+			{
+				float position[3] = {}, normal[3] = {};
+				TransformPosition(nodeGlobals[asset->meshNodeIndex].value, source.vertices[vertexIndex].position, position);
+				TransformNormal(nodeGlobals[asset->meshNodeIndex].value, source.vertices[vertexIndex].normal, normal);
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					skinned[vertexIndex].position[axis] = position[axis];
+					skinned[vertexIndex].normal[axis] = normal[axis];
+				}
+			}
+			glBindBuffer(GL_ARRAY_BUFFER, primitive.vertexBuffer);
+			if (!skinned.empty())
+				glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(skinned.size() * sizeof(ModelAssets::Vertex)), &skinned[0]);
+		}
+		glBindBuffer(GL_ARRAY_BUFFER, primitive.vertexBuffer);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, primitive.indexBuffer);
+		glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelAssets::Vertex), reinterpret_cast<void*>(offsetof(ModelAssets::Vertex, position)));
+		glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelAssets::Vertex), reinterpret_cast<void*>(offsetof(ModelAssets::Vertex, normal)));
+		glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ModelAssets::Vertex), reinterpret_cast<void*>(offsetof(ModelAssets::Vertex, uv)));
+		glDrawElements(GL_TRIANGLES, primitive.indexCount, GL_UNSIGNED_INT, NULL);
+		++m_DrawCallsThisFrame;
+	}
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+	glUseProgram(0);
+}
+
+void Renderer::DrawModelAssembly(const std::string& idPrefix, float x, float y, float size, float timeSeconds,
+	const char* animationName, float tintR, float tintG, float tintB, float originX, float originZ, bool isometric,
+	float yawRadians, bool loopAnimation)
+{
+	for (std::map<std::string, std::vector<CachedModelPrimitive> >::const_iterator it = m_ModelMeshes.lower_bound(idPrefix);
+		it != m_ModelMeshes.end() && it->first.compare(0, idPrefix.size(), idPrefix) == 0; ++it)
+	{
+		DrawModel(it->first, x, y, size, timeSeconds, animationName, tintR, tintG, tintB,
+			originX, originZ, isometric, yawRadians, loopAnimation);
+	}
 }
 
 const ModelAssets::ModelAsset* Renderer::GetModelAsset(const std::string& id) const
@@ -106,6 +463,7 @@ void Renderer::Resize(int windowSizeX, int windowSizeY)
 
 void Renderer::BeginFrame(float clearR, float clearG, float clearB)
 {
+    glBindVertexArray(m_VertexArray);
     m_DrawCallsThisFrame = 0;
     m_SceneLights.clear();
     glBindFramebuffer(GL_FRAMEBUFFER, m_RenderTarget);
@@ -119,6 +477,7 @@ void Renderer::Present(float timeSeconds)
     if (m_RenderTarget == 0 || m_PostProcessShader == 0)
         return;
 
+    glBindVertexArray(m_VertexArray);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, m_WindowSizeX, m_WindowSizeY);
     glDisable(GL_BLEND);
@@ -217,39 +576,24 @@ void Renderer::CreateMeshCache()
 
 std::string Renderer::ResolveShaderPath(const char* filename)
 {
-    std::vector<std::string> candidates;
-    candidates.push_back(std::string("Shaders\\") + filename);
-    candidates.push_back(std::string("SimpleGame\\Shaders\\") + filename);
-
-    char modulePath[MAX_PATH] = {};
-    const DWORD length = GetModuleFileNameA(NULL, modulePath, MAX_PATH);
-    if (length > 0 && length < MAX_PATH)
+    const std::string executableDirectory = Platform::ExecutableDirectoryUtf8();
+    const std::string candidates[] = {
+        std::string("Shaders/") + filename,
+        std::string("SimpleGame/Shaders/") + filename,
+        executableDirectory + "/Shaders/" + filename,
+        executableDirectory + "/../Shaders/" + filename,
+        executableDirectory + "/../../Shaders/" + filename,
+        executableDirectory + "/../../SimpleGame/Shaders/" + filename,
+        executableDirectory + "/../../../SimpleGame/Shaders/" + filename,
+        executableDirectory + "/../../../../SimpleGame/Shaders/" + filename
+    };
+    for (std::size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i)
     {
-        std::string executableDirectory(modulePath, length);
-        const size_t separator = executableDirectory.find_last_of("\\/");
-        if (separator != std::string::npos)
-            executableDirectory.resize(separator);
-
-        const char* relativeDirectories[] = {
-            "\\Shaders\\",
-            "\\..\\Shaders\\",
-            "\\..\\..\\Shaders\\",
-            "\\..\\..\\SimpleGame\\Shaders\\",
-            "\\..\\..\\..\\SimpleGame\\Shaders\\",
-            "\\..\\..\\..\\..\\SimpleGame\\Shaders\\"
-        };
-        for (size_t i = 0; i < sizeof(relativeDirectories) / sizeof(relativeDirectories[0]); ++i)
-            candidates.push_back(executableDirectory + relativeDirectories[i] + filename);
-    }
-
-    for (size_t i = 0; i < candidates.size(); ++i)
-    {
-        std::ifstream file(candidates[i].c_str(), std::ios::in | std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(candidates[i]), std::ios::in | std::ios::binary);
         if (file.good()) return candidates[i];
     }
-
     std::cerr << "Shader file not found: " << filename << std::endl;
-    for (size_t i = 0; i < candidates.size(); ++i)
+    for (std::size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i)
         std::cerr << "  searched: " << candidates[i] << std::endl;
     return std::string();
 }
@@ -259,7 +603,7 @@ bool Renderer::ReadFile(const char* filename, std::string* target)
     const std::string resolvedPath = ResolveShaderPath(filename);
     if (resolvedPath.empty()) return false;
 
-    std::ifstream file(resolvedPath.c_str(), std::ios::in | std::ios::binary);
+    std::ifstream file(std::filesystem::u8path(resolvedPath), std::ios::in | std::ios::binary);
     if (!file)
     {
         std::cerr << "Shader file loading failed: " << resolvedPath << std::endl;
@@ -609,6 +953,8 @@ void Renderer::DrawBackdrop(float x, float y, float halfWidth, float halfHeight)
 {
     DrawMaterialRect(x, y, halfWidth, halfHeight, 0, halfWidth / 54.0f, halfHeight / 54.0f);
     const int marks = static_cast<int>((halfWidth + halfHeight) / 46.0f);
+    const float viewHalfWidth = static_cast<float>(m_WindowSizeX) * 0.5f;
+    const float viewHalfHeight = static_cast<float>(m_WindowSizeY) * 0.5f;
     for (int i = 0; i < marks; ++i)
     {
         const float nx = std::sin(i * 12.9898f + 4.17f) * 0.92f;
@@ -616,6 +962,10 @@ void Renderer::DrawBackdrop(float x, float y, float halfWidth, float halfHeight)
         const float px = x + nx * halfWidth;
         const float py = y + ny * halfHeight;
         const float size = 3.0f + (i % 5) * 1.4f;
+        // The backdrop can span several unlocked regions. Skip decoration
+        // outside the viewport instead of submitting hundreds of invisible GL draws.
+        if (px + size * 2.0f < -viewHalfWidth || px - size * 2.0f > viewHalfWidth ||
+            py + size * 2.0f < -viewHalfHeight || py - size * 2.0f > viewHalfHeight) continue;
         if (i % 4 == 0)
             DrawEllipse(px, py, size * 1.6f, size, 0.42f, 0.34f, 0.25f, 0.42f);
         else if (i % 3 == 0)
@@ -896,93 +1246,98 @@ void Renderer::DrawEllipse(float x, float y, float halfWidth, float halfHeight, 
 
 GLuint Renderer::CreateTextTexture(const std::wstring& text, int* width, int* height)
 {
-    HDC screenDC = GetDC(NULL);
-    if (!screenDC) return 0;
-    HDC memoryDC = CreateCompatibleDC(screenDC);
-    if (!memoryDC) { ReleaseDC(NULL, screenDC); return 0; }
-
-    const int rasterScale = 3;
-    const int fontHeight = 16 * rasterScale;
-    HFONT font = CreateFontW(fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-        DEFAULT_PITCH | FF_DONTCARE, L"Malgun Gothic");
-    HGDIOBJ oldFont = SelectObject(memoryDC, font);
-    SIZE extent = {};
-    GetTextExtentPoint32W(memoryDC, text.c_str(), static_cast<int>(text.size()), &extent);
-    const int rasterWidth = extent.cx + 36;
-    const int rasterHeight = 72;
-
-    BITMAPINFO bitmapInfo = {};
-    bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bitmapInfo.bmiHeader.biWidth = rasterWidth;
-    bitmapInfo.bmiHeader.biHeight = rasterHeight;
-    bitmapInfo.bmiHeader.biPlanes = 1;
-    bitmapInfo.bmiHeader.biBitCount = 32;
-    bitmapInfo.bmiHeader.biCompression = BI_RGB;
-    void* bits = NULL;
-    HBITMAP bitmap = CreateDIBSection(memoryDC, &bitmapInfo, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (!bitmap || !bits)
+    stbtt_fontinfo font = {};
+    if (!LoadFont(&font))
     {
-        if (bitmap) DeleteObject(bitmap);
-        SelectObject(memoryDC, oldFont);
-        DeleteObject(font);
-        DeleteDC(memoryDC);
-        ReleaseDC(NULL, screenDC);
+        std::cerr << "Korean font not found: Assets/Fonts/NotoSansKR.ttf" << std::endl;
         return 0;
     }
 
-    HGDIOBJ oldBitmap = SelectObject(memoryDC, bitmap);
-    std::memset(bits, 0, static_cast<size_t>(rasterWidth) * rasterHeight * 4);
-    SetBkMode(memoryDC, TRANSPARENT);
-    RECT textRect = { 18, 0, rasterWidth - 18, rasterHeight };
-    // Rasterize once at triple resolution so the final downsample preserves
-    // smooth Hangul strokes instead of enlarging a small bitmap at draw time.
-    SetTextColor(memoryDC, RGB(45, 29, 17));
-    for (int dy = -2; dy <= 2; ++dy)
-        for (int dx = -2; dx <= 2; ++dx)
+    const int rasterScale = 3;
+    const int fontHeight = 16 * rasterScale;
+    const float scale = stbtt_ScaleForPixelHeight(&font, static_cast<float>(fontHeight));
+    int ascent = 0, descent = 0, lineGap = 0;
+    stbtt_GetFontVMetrics(&font, &ascent, &descent, &lineGap);
+    const int baseline = 18 + static_cast<int>(ascent * scale);
+    const std::vector<std::uint32_t> codepoints = Platform::WideToCodepoints(text);
+    int advanceWidth = 0;
+    for (std::size_t i = 0; i < codepoints.size(); ++i)
+    {
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(&font, static_cast<int>(codepoints[i]), &advance, &bearing);
+        advanceWidth += static_cast<int>(advance * scale) + 1;
+    }
+    const int rasterWidth = std::max(3, advanceWidth + 36);
+    const int rasterHeight = 72;
+    std::vector<unsigned char> fill(static_cast<std::size_t>(rasterWidth) * rasterHeight, 0);
+    int penX = 18;
+    for (std::size_t i = 0; i < codepoints.size(); ++i)
+    {
+        const int codepoint = static_cast<int>(codepoints[i]);
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(&font, codepoint, &advance, &bearing);
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetCodepointBitmapBox(&font, codepoint, scale, scale, &x0, &y0, &x1, &y1);
+        const int glyphWidth = x1 - x0;
+        const int glyphHeight = y1 - y0;
+        if (glyphWidth > 0 && glyphHeight > 0)
         {
-            if (dx * dx + dy * dy > 5) continue;
-            RECT outlineRect = { textRect.left + dx, textRect.top + dy,
-                textRect.right + dx, textRect.bottom + dy };
-            ::DrawTextW(memoryDC, text.c_str(), static_cast<int>(text.size()), &outlineRect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            std::vector<unsigned char> glyph(static_cast<std::size_t>(glyphWidth) * glyphHeight, 0);
+            stbtt_MakeCodepointBitmap(&font, &glyph[0], glyphWidth, glyphHeight, glyphWidth, scale, scale, codepoint);
+            const int originX = penX + static_cast<int>(bearing * scale) + x0;
+            const int originY = baseline + y0;
+            for (int gy = 0; gy < glyphHeight; ++gy)
+                for (int gx = 0; gx < glyphWidth; ++gx)
+                {
+                    const int dx = originX + gx, dy = originY + gy;
+                    if (dx >= 0 && dx < rasterWidth && dy >= 0 && dy < rasterHeight)
+                        fill[static_cast<std::size_t>(dy) * rasterWidth + dx] = glyph[static_cast<std::size_t>(gy) * glyphWidth + gx];
+                }
         }
-    SetTextColor(memoryDC, RGB(255, 246, 218));
-    ::DrawTextW(memoryDC, text.c_str(), static_cast<int>(text.size()), &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        penX += static_cast<int>(advance * scale) + 1;
+    }
 
-    unsigned char* data = static_cast<unsigned char*>(bits);
+    std::vector<unsigned char> outline(fill.size(), 0);
+    for (int y = 0; y < rasterHeight; ++y)
+        for (int x = 0; x < rasterWidth; ++x)
+        {
+            unsigned char coverage = 0;
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx)
+                {
+                    if (dx * dx + dy * dy > 5) continue;
+                    const int sx = x + dx, sy = y + dy;
+                    if (sx >= 0 && sx < rasterWidth && sy >= 0 && sy < rasterHeight)
+                        coverage = std::max(coverage, fill[static_cast<std::size_t>(sy) * rasterWidth + sx]);
+                }
+            outline[static_cast<std::size_t>(y) * rasterWidth + x] = coverage;
+        }
+
     *width = (rasterWidth + rasterScale - 1) / rasterScale;
     *height = (rasterHeight + rasterScale - 1) / rasterScale;
-    std::vector<unsigned char> rgba(static_cast<size_t>(*width) * *height * 4, 0);
+    std::vector<unsigned char> rgba(static_cast<std::size_t>(*width) * *height * 4, 0);
     for (int y = 0; y < *height; ++y)
         for (int x = 0; x < *width; ++x)
         {
-            unsigned int fillCoverage = 0;
-            unsigned int outlineCoverage = 0;
+            unsigned int fillCoverage = 0, outlineCoverage = 0;
             for (int sy = 0; sy < rasterScale; ++sy)
                 for (int sx = 0; sx < rasterScale; ++sx)
                 {
-                    const int sourceX = x * rasterScale + sx;
-                    const int sourceY = y * rasterScale + sy;
-                    if (sourceX >= rasterWidth || sourceY >= rasterHeight) continue;
-                    const size_t sourceIndex = (static_cast<size_t>(sourceY) * rasterWidth + sourceX) * 4;
-                    const unsigned char coverage = data[sourceIndex + 0] > data[sourceIndex + 1]
-                        ? (data[sourceIndex + 0] > data[sourceIndex + 2] ? data[sourceIndex + 0] : data[sourceIndex + 2])
-                        : (data[sourceIndex + 1] > data[sourceIndex + 2] ? data[sourceIndex + 1] : data[sourceIndex + 2]);
-                    if (coverage == 0) continue;
-                    const bool darkStroke = data[sourceIndex + 2] < 80;
-                    if (darkStroke) outlineCoverage += coverage;
-                    else fillCoverage += coverage;
+                    const int px = x * rasterScale + sx, py = y * rasterScale + sy;
+                    if (px >= rasterWidth || py >= rasterHeight) continue;
+                    const std::size_t index = static_cast<std::size_t>(py) * rasterWidth + px;
+                    fillCoverage += fill[index];
+                    outlineCoverage += outline[index];
                 }
             const unsigned int samples = rasterScale * rasterScale;
             const unsigned int fillAlpha = fillCoverage / samples;
-            const unsigned int outlineAlpha = outlineCoverage / samples;
-            const unsigned int combinedAlpha = fillAlpha + outlineAlpha * (255 - fillAlpha) / 255;
-            const size_t targetIndex = (static_cast<size_t>(y) * *width + x) * 4;
-            rgba[targetIndex + 0] = fillAlpha > 0 ? 255 : 40;
-            rgba[targetIndex + 1] = fillAlpha > 0 ? 239 : 27;
-            rgba[targetIndex + 2] = fillAlpha > 0 ? 201 : 16;
-            rgba[targetIndex + 3] = static_cast<unsigned char>(combinedAlpha > 255 ? 255 : combinedAlpha);
+            const unsigned int outerAlpha = outlineCoverage / samples;
+            const unsigned int combined = fillAlpha + outerAlpha * (255 - fillAlpha) / 255;
+            const std::size_t target = (static_cast<std::size_t>(y) * *width + x) * 4;
+            rgba[target + 0] = fillAlpha ? 255 : 40;
+            rgba[target + 1] = fillAlpha ? 239 : 27;
+            rgba[target + 2] = fillAlpha ? 201 : 16;
+            rgba[target + 3] = static_cast<unsigned char>(std::min(255u, combined));
         }
 
     GLuint texture = 0;
@@ -994,19 +1349,23 @@ GLuint Renderer::CreateTextTexture(const std::wstring& text, int* width, int* he
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);
-
-    SelectObject(memoryDC, oldBitmap);
-    DeleteObject(bitmap);
-    SelectObject(memoryDC, oldFont);
-    DeleteObject(font);
-    DeleteDC(memoryDC);
-    ReleaseDC(NULL, screenDC);
     return texture;
 }
 
 void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y)
 {
     DrawTextBitmap(text, x, y, static_cast<float>(m_WindowSizeX));
+}
+
+void Renderer::DrawTextTexture(GLuint texture, float left, float top, float width, float height)
+{
+	const float centerX = left + width * 0.5f - m_WindowSizeX * 0.5f;
+	const float centerY = m_WindowSizeY * 0.5f - top - height * 0.5f;
+	const float uv[4] = { 0.0f, 1.0f, 1.0f, -1.0f };
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	DrawTexturedQuad(centerX, centerY, width * 0.5f, height * 0.5f, texture, uv, 1.0f, 1.0f, 1.0f, 1.0f);
+	glDisable(GL_BLEND);
 }
 
 void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y, float maxWidth)
@@ -1028,14 +1387,7 @@ void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y, float 
         ? safeMaxWidth / cached.width : naturalScale;
     const float drawWidth = cached.width * textScale;
     const float drawHeight = cached.height * textScale;
-    const float centerX = x + drawWidth * 0.5f - static_cast<float>(m_WindowSizeX) * 0.5f;
-    const float centerY = y + drawHeight * 0.5f - static_cast<float>(m_WindowSizeY) * 0.5f;
-    const float uvRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    DrawTexturedQuad(centerX, centerY, drawWidth * 0.5f, drawHeight * 0.5f,
-        cached.texture, uvRect, 1.0f, 1.0f, 1.0f, 1.0f);
-    glDisable(GL_BLEND);
+    DrawTextTexture(cached.texture, x, y, drawWidth, drawHeight);
 }
 
 void Renderer::DrawHudText(const std::wstring& text, float left, float top, float maxWidth)
@@ -1056,11 +1408,5 @@ void Renderer::DrawHudText(const std::wstring& text, float left, float top, floa
         ? safeWidth / cached.width : naturalScale;
     const float width = cached.width * scale;
     const float height = cached.height * scale;
-    const float centerX = left + width * 0.5f - m_WindowSizeX * 0.5f;
-    const float centerY = m_WindowSizeY * 0.5f - top - height * 0.5f;
-    const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    DrawTexturedQuad(centerX, centerY, width * 0.5f, height * 0.5f, cached.texture, uv, 1.0f, 1.0f, 1.0f, 1.0f);
-    glDisable(GL_BLEND);
+    DrawTextTexture(cached.texture, left, top, width, height);
 }

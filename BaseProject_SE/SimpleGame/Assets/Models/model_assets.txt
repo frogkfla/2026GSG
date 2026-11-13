@@ -1,4 +1,4 @@
-# 생명의 경작자 runtime model catalog v1
+# Life Cultivator runtime model catalog v1
 # id|category|relative model path|mesh name
 # Mesh name may end in * to register every mesh with that prefix. Wildcard IDs use the mesh name.
 # Relative paths are resolved from this file. Export Blender assets as glTF 2.0 (.gltf + .bin) or GLB 2.0.
@@ -13,3 +13,18 @@ MOB_DUSKWING_HARRIER|monster|FrontierLowPoly/mob_duskwing_harrier.glb|MOB_DUSKWI
 MOB_SEEDHORN_DEER|wildlife|FrontierLowPoly/mob_seedhorn_deer.glb|MOB_SEEDHORN_DEER_Mesh
 MOB_BRAMBLEHARE|wildlife|FrontierLowPoly/mob_bramblehare.glb|MOB_BRAMBLEHARE_Mesh
 MOB_MUDBACK_TORTOISE|wildlife|FrontierLowPoly/mob_mudback_tortoise.glb|MOB_MUDBACK_TORTOISE_Mesh
+
+# Priority Ashwind models
+TOTO_MOLE|npc|FrontierLowPoly/priority_mole_toto.glb|NPC_TOTO_MOLE_*
+FARM_PLOTS|prop|FrontierLowPoly/priority_farm_plots.glb|FARM_*
+BOSS_SLUICE_GATEKEEPER|monster|FrontierLowPoly/priority_sluice_gatekeeper.glb|BOSS_GATEKEEPER_*
+FRONTIER_INTERACTION_SITES|prop|FrontierLowPoly/priority_interaction_sites.glb|SITE_*
+
+
+# World expression kits
+WASTELAND_TERRAIN_KIT|terrain|FrontierLowPoly/world_wasteland_terrain.glb|TERRAIN_*
+FOGWOOD_FLOODPLAIN_NATURE|nature|FrontierLowPoly/world_fogwood_floodplain.glb|NATURE_*
+FOGWOOD_FLOODPLAIN_TERRAIN|terrain|FrontierLowPoly/world_fogwood_floodplain.glb|TERRAIN_*
+VILLAGE_BUILDINGS_PROPS|building|FrontierLowPoly/world_village_props.glb|BLDG_*
+VILLAGE_PROPS|prop|FrontierLowPoly/world_village_props.glb|PROP_*
+COMBAT_FARMING_DROPS|prop|FrontierLowPoly/world_drops.glb|DROP_*

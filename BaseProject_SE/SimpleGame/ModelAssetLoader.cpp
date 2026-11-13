@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "Platform.h"
 #include "ModelAssetLoader.h"
 
 #include <algorithm>
@@ -8,11 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
+#include <filesystem>
 
 namespace
 {
@@ -162,7 +158,7 @@ namespace
 
     bool ReadBytes(const std::string& path, std::vector<unsigned char>* bytes)
     {
-        std::ifstream file(path.c_str(), std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
         if (!file) return false;
         file.seekg(0, std::ios::end);
         const std::streamoff length = file.tellg();
@@ -187,25 +183,19 @@ namespace
     std::string JoinPath(const std::string& directory, const std::string& file)
     {
         if (IsAbsolutePath(file)) return file;
-        return directory + "\\" + file;
+        return directory + "/" + file;
     }
 
     std::string ResolveCatalogPath(const std::string& path)
     {
         std::vector<std::string> candidates;
         candidates.push_back(path);
-        char modulePath[MAX_PATH] = {};
-        const DWORD length = GetModuleFileNameA(NULL, modulePath, MAX_PATH);
-        if (length > 0 && length < MAX_PATH)
-        {
-            const std::string module(modulePath, length);
-            const std::string exeDir = DirectoryOf(module);
-            candidates.push_back(JoinPath(exeDir, path));
-            candidates.push_back(JoinPath(exeDir + "\\..\\..\\SimpleGame", path));
-        }
+        const std::string executableDirectory = Platform::ExecutableDirectoryUtf8();
+        candidates.push_back(JoinPath(executableDirectory, path));
+        candidates.push_back(JoinPath(executableDirectory + "/../../SimpleGame", path));
         for (std::size_t i = 0; i < candidates.size(); ++i)
         {
-            std::ifstream test(candidates[i].c_str(), std::ios::binary);
+            std::ifstream test(std::filesystem::u8path(candidates[i]), std::ios::binary);
             if (test.good()) return candidates[i];
         }
         return std::string();
@@ -531,7 +521,7 @@ namespace ModelAssets
         m_Assets.clear(); m_AssetIndex.clear(); m_Errors.clear();
         const std::string resolvedCatalog = ResolveCatalogPath(catalogPath);
         if (resolvedCatalog.empty()) { m_Errors.push_back("model catalog not found: " + catalogPath); return false; }
-        std::ifstream catalog(resolvedCatalog.c_str());
+        std::ifstream catalog(std::filesystem::u8path(resolvedCatalog));
         if (!catalog) { m_Errors.push_back("cannot open model catalog: " + resolvedCatalog); return false; }
         const std::string catalogDirectory = DirectoryOf(resolvedCatalog);
         std::map<std::string, ParsedGltf> parsedFiles;

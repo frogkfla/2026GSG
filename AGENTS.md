@@ -59,4 +59,4 @@
 
 ## 현재 프로젝트 상태에 관한 참고
 
-현재 저장소는 Visual Studio C++/OpenGL/FreeGLUT 기반의 사각형 렌더링 템플릿이다. 게임의 세계관과 위 목표는 개발 방향이며, 실제 기능은 점진적으로 구현한다. 기술 선택을 바꾸는 작업은 기존 코드·개발 환경과의 이유를 확인하고 진행한다.
+현재 저장소는 C++17 / OpenGL 3.3 / GLFW 기반이다. 창·입력은 GLFW, OpenGL 함수 로딩은 저장소에 포함된 GLEW 소스, UI 글꼴 래스터화는 동봉한 Noto Sans KR과 stb_truetype을 사용한다. CMake가 Windows·Linux·macOS 공통 빌드 진입점이며 GLFW/GLEW는 정적으로 빌드한다. Visual Studio에서는 저장소 루트 폴더를 CMake 프로젝트로 열거나, 기존 `BaseProject_SE/SimpleGame.sln`을 사용한다. 솔루션 프로젝트는 CMake 프리셋을 호출한다. 게임의 세계관과 위 목표는 개발 방향이며, 실제 기능은 점진적으로 구현한다.

@@ -7,7 +7,7 @@
 #include <map>
 #include <vector>
 
-#include "Dependencies\glew.h"
+#include <GL/glew.h>
 #include "ModelAssetLoader.h"
 
 class Renderer
@@ -43,11 +43,20 @@ public:
 	void DrawTextBitmap(const std::wstring& text, float x, float y);
 	void DrawTextBitmap(const std::wstring& text, float x, float y, float maxWidth);
 	void DrawHudText(const std::wstring& text, float left, float top, float maxWidth);
+	void DrawModel(const std::string& assetId, float x, float y, float size, float timeSeconds,
+		const char* animationName = "MOB_Idle", float tintR = 1.0f, float tintG = 1.0f, float tintB = 1.0f,
+		float originX = 0.0f, float originZ = 0.0f, bool isometric = false,
+		float yawRadians = 0.0f, bool loopAnimation = true);
+	void DrawModelAssembly(const std::string& idPrefix, float x, float y, float size, float timeSeconds,
+		const char* animationName = NULL, float tintR = 1.0f, float tintG = 1.0f, float tintB = 1.0f,
+		float originX = 0.0f, float originZ = 0.0f, bool isometric = true,
+		float yawRadians = 0.0f, bool loopAnimation = true);
 
 private:
 	void Initialize(int windowSizeX, int windowSizeY);
 	bool ReadFile(const char* filename, std::string *target);
 	GLuint CompileShaders(const char* filenameVS, const char* filenameFS);
+	GLuint CompileModelShader();
 	void CreateMeshCache();
 	void CacheMesh(const std::string& key, const std::vector<float>& vertices, GLenum primitive, GLsizei vertexCount);
 	void IssueDrawCall(GLenum primitive, GLint first, GLsizei count);
@@ -59,6 +68,7 @@ private:
 		const float uvRect[4], float tintR, float tintG, float tintB, float tintA,
 		bool diamond = false, float rotationRadians = 0.0f);
 	GLuint CreateTextTexture(const std::wstring& text, int* width, int* height);
+	void DrawTextTexture(GLuint texture, float left, float top, float width, float height);
 
 	struct CachedTextTexture
 	{
@@ -76,6 +86,8 @@ private:
 	GLuint m_SolidRectShader = 0;
 	GLuint m_MaterialShader = 0;
 	GLuint m_PostProcessShader = 0;
+	GLuint m_ModelShader = 0;
+	GLuint m_VertexArray = 0;
 	GLuint m_RenderTarget = 0;
 	GLuint m_SceneTexture = 0;
 	GLuint m_SceneDepth = 0;
@@ -90,6 +102,17 @@ private:
 	struct SceneLight { float x; float y; float radius; float r; float g; float b; float intensity; };
 	std::vector<SceneLight> m_SceneLights;
 	std::map<std::wstring, CachedTextTexture> m_TextTextures;
+	struct CachedModelPrimitive
+	{
+		GLuint vertexBuffer;
+		GLuint indexBuffer;
+		GLsizei indexCount;
+		bool preTransformed;
+		float baseColor[4];
+		float bounds[6];
+	};
+	std::map<std::string, std::vector<CachedModelPrimitive> > m_ModelMeshes;
+	std::map<std::string, float> m_ModelScales;
 	ModelAssets::ModelAssetLoader m_ModelAssetLoader;
 };
 

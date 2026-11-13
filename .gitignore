@@ -21,3 +21,8 @@
 
 # Keep source assets and dependency libraries; exclude generated executables.
 *.exe
+
+# CMake generated files
+/out/
+/build/
+/CMakeUserPresets.json
