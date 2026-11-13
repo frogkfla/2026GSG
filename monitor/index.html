@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>생명의 경작자 · 월드 모니터</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101713;--panel:#19231e;--line:#35483b;--text:#e8eedf;--muted:#a9b7a7;--green:#a4d17b;--gold:#e8c477;--red:#ef8879}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0,#26372d,var(--bg) 58%);color:var(--text);font:15px/1.5 "Malgun Gothic",system-ui,sans-serif}
+    main{max-width:1160px;margin:auto;padding:28px 22px 46px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:20px}.eyebrow{color:var(--green);letter-spacing:.12em;font-size:12px}.top h1{font-size:clamp(24px,4vw,36px);margin:4px 0}.connection{color:var(--muted);font-size:13px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:8px}.dot.on{background:var(--green);box-shadow:0 0 12px #a4d17b}
+    .grid{display:grid;gap:14px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}.regions{grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0}.lower{grid-template-columns:1.2fr .8fr}.card{background:linear-gradient(145deg,#202e26,#17201b);border:1px solid var(--line);border-radius:13px;padding:17px;box-shadow:0 12px 35px #0003}.label{color:var(--muted);font-size:13px}.value{font-size:27px;font-weight:700;margin-top:3px}.unit{font-size:13px;color:var(--muted);font-weight:400}.region-head{display:flex;justify-content:space-between;gap:10px;align-items:start}.region-head h2{font-size:18px;margin:0 0 3px}.badge{white-space:nowrap;border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--muted);font-size:12px}.badge.open{color:var(--green);border-color:#58754f}.badge.lock{color:#c7aa73}.row{display:flex;justify-content:space-between;padding-top:12px;color:var(--muted)}.row strong{color:var(--text);font-weight:600}.bar{height:7px;background:#0e1511;border-radius:8px;overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#7eaa62,#c4d88c);border-radius:8px}.section-title{font-size:17px;margin:0 0 12px}.npc{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;border-top:1px solid #334138}.npc:first-of-type{border-top:0}.npc small{color:var(--muted)}.status{font-size:12px;color:var(--green)}.status.off{color:#b8a37a}.mono{font:12px/1.5 Consolas,monospace;color:#b9c9b7;white-space:pre-wrap;word-break:break-word;background:#0c120f;border-radius:8px;padding:12px;max-height:220px;overflow:auto}.footer{margin-top:16px;color:var(--muted);font-size:12px}
+    @media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.regions{grid-template-columns:1fr}.lower{grid-template-columns:1fr}.top{align-items:start;flex-direction:column}}
+  </style>
+</head>
+<body><main>
+  <header class="top"><div><div class="eyebrow">WORLD TELEMETRY · LOCAL</div><h1>생명의 경작자</h1><div class="connection"><i id="dot" class="dot"></i><span id="connection">게임 상태 수신 대기 중</span></div></div><div class="connection" id="updated">JSON 메시지 대기 중</div></header>
+  <section class="grid stats">
+    <article class="card"><div class="label">플레이어 레벨</div><div class="value" id="level">—</div><div class="bar"><i id="xpbar" style="width:0%"></i></div><div class="label" id="xp">경험치 대기</div></article>
+    <article class="card"><div class="label">플레이어 생명력</div><div class="value" id="health">—</div><div class="label">현재 / 최대</div></article>
+    <article class="card"><div class="label">활성 마물</div><div class="value" id="monsters">—</div><div class="label">해금 지역 기준</div></article>
+    <article class="card"><div class="label">등장 NPC</div><div class="value" id="npc-count">—</div><div class="label" id="migration-count">동료 토토는 별도 표시</div></article>
+  </section>
+  <h2 class="section-title">지역 · 마을 현황</h2><section class="grid regions" id="regions"></section>
+  <section class="grid lower">
+    <article class="card"><h2 class="section-title">NPC별 상태</h2><div id="npcs"><span class="label">게임 실행 후 JSON 상태를 표시합니다.</span></div><div class="row"><span>토토 동료</span><strong id="companion">—</strong></div><div class="row"><span>농지 작물</span><strong id="crops">—</strong></div></article>
+    <article class="card"><h2 class="section-title">수신 JSON 메시지</h2><div id="raw" class="mono">GET /api/state 대기 중</div></article>
+  </section>
+  <div class="footer">게임을 실행하면 0.5초 간격으로 JSON 상태를 받아 화면을 갱신합니다. 이 대시보드는 127.0.0.1에서만 제공됩니다.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(d){$('dot').classList.add('on');$('connection').textContent='게임 연결됨 · 월드 상태 실시간 수신';$('updated').textContent='마지막 JSON: '+new Date(d.generatedAt).toLocaleTimeString('ko-KR');$('level').textContent='Lv. '+d.player.level;$('xp').textContent=`${d.player.experience} / ${d.player.nextLevelExperience} XP`;$('xpbar').style.width=Math.min(100,d.player.experience/Math.max(1,d.player.nextLevelExperience)*100)+'%';$('health').textContent=`${d.player.health} / ${d.player.maxHealth}`;$('monsters').textContent=d.counts.monsters;$('npc-count').textContent=d.counts.npcs;$('migration-count').textContent=`지역 간 이주 ${d.counts.residentMigrations||0}회 · 토토 별도`;
+$('regions').innerHTML=d.regions.map(r=>{const letter=r.letter?esc(r.letter.slice(0,18))+(r.letter.length>18?'…':''):'새 편지 없음';return `<article class="card"><div class="region-head"><div><h2>${esc(r.name)}</h2><div class="label">마을 상태 · ${esc(r.villageStatus)}</div></div><span class="badge ${r.unlocked?'open':'lock'}">${r.unlocked?'개방':'미개방'}</span></div><div class="row"><span>주민 NPC / 집</span><strong>${r.npcCount}명 / ${r.homeCount||0}채</strong></div><div class="row"><span>지역 마물</span><strong>${r.monsterCount}마리</strong></div><div class="row"><span>지역 소식</span><strong>${letter}</strong></div></article>`}).join('');
+$('npcs').innerHTML=d.npcs.map(n=>`<div class="npc"><div><strong>${esc(n.name)}</strong> <small>${esc(n.role)} · ${esc(n.region)} · ${esc(n.home||'집 확인 중')} · 성향 ${esc(n.personality||'—')}</small></div><span class="status ${n.available?'':'off'}">${n.available?esc(n.questStatus):'지역 잠김'}</span></div>`).join('');$('companion').textContent=d.companion.rescued?`${d.companion.following?'동행':'대기'} · ${esc(d.companion.command)}${d.companion.attacking?' · 공격 중':''}`:'구출 전';$('crops').textContent=`심은 작물 ${d.farming.plantedCount} · 수확 가능 ${d.farming.readyToHarvest}`;$('raw').textContent=JSON.stringify(d,null,2)}
+async function poll(){try{const r=await fetch('/api/state?_='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('게임이 아직 JSON 상태를 만들지 않았습니다.');render(await r.json())}catch(e){$('dot').classList.remove('on');$('connection').textContent='게임 상태 수신 대기 중';$('updated').textContent=e.message}}
+poll();setInterval(poll,1000);
+</script></body></html>

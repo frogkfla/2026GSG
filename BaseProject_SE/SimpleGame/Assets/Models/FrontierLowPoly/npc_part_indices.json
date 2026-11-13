@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "coordinateSystem": {
+    "meshAuthoring": "Z-up",
+    "gltf": "Y-up",
+    "front": "-Y",
+    "unit": "meter",
+    "characterHeight": 2.45
+  },
+  "npcPartSlots": {
+    "body": {
+      "indexBase": 0,
+      "meshes": [
+        "NPC_BODY_MALE_BASE",
+        "NPC_BODY_FEMALE_BASE"
+      ]
+    },
+    "hair": {
+      "indexBase": 0,
+      "meshes": [
+        "NPC_HAIR_SHORT_BROWN",
+        "NPC_HAIR_LONG_BROWN",
+        "NPC_HAIR_SHORT_BLACK",
+        "NPC_HAIR_LONG_BLACK"
+      ]
+    },
+    "outfit": {
+      "indexBase": 0,
+      "meshes": [
+        "NPC_OUTFIT_PANTS_WORKWEAR",
+        "NPC_OUTFIT_ARMOR_GUARD",
+        "NPC_OUTFIT_ARCHER_RANGER"
+      ]
+    }
+  },
+  "npcVariants": [
+    {
+      "npcId": 1001,
+      "displayName": "Frontier Male Short Brown Farmer",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 0,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1002,
+      "displayName": "Frontier Male Short Brown Guard",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 0,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1003,
+      "displayName": "Frontier Male Short Brown Ranger",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 0,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1004,
+      "displayName": "Frontier Male Long Brown Farmer",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 1,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1005,
+      "displayName": "Frontier Male Long Brown Guard",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 1,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1006,
+      "displayName": "Frontier Male Long Brown Ranger",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 1,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1007,
+      "displayName": "Frontier Male Short Black Farmer",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 2,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1008,
+      "displayName": "Frontier Male Short Black Guard",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 2,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1009,
+      "displayName": "Frontier Male Short Black Ranger",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 2,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1010,
+      "displayName": "Frontier Male Long Black Farmer",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 3,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1011,
+      "displayName": "Frontier Male Long Black Guard",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 3,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1012,
+      "displayName": "Frontier Male Long Black Ranger",
+      "parts": {
+        "bodyIndex": 0,
+        "hairIndex": 3,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_MALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1013,
+      "displayName": "Frontier Female Short Brown Farmer",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 0,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1014,
+      "displayName": "Frontier Female Short Brown Guard",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 0,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1015,
+      "displayName": "Frontier Female Short Brown Ranger",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 0,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BROWN",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1016,
+      "displayName": "Frontier Female Long Brown Farmer",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 1,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1017,
+      "displayName": "Frontier Female Long Brown Guard",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 1,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1018,
+      "displayName": "Frontier Female Long Brown Ranger",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 1,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BROWN",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1019,
+      "displayName": "Frontier Female Short Black Farmer",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 2,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1020,
+      "displayName": "Frontier Female Short Black Guard",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 2,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1021,
+      "displayName": "Frontier Female Short Black Ranger",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 2,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_SHORT_BLACK",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    },
+    {
+      "npcId": 1022,
+      "displayName": "Frontier Female Long Black Farmer",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 3,
+        "outfitIndex": 0
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_PANTS_WORKWEAR"
+      }
+    },
+    {
+      "npcId": 1023,
+      "displayName": "Frontier Female Long Black Guard",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 3,
+        "outfitIndex": 1
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_ARMOR_GUARD"
+      }
+    },
+    {
+      "npcId": 1024,
+      "displayName": "Frontier Female Long Black Ranger",
+      "parts": {
+        "bodyIndex": 1,
+        "hairIndex": 3,
+        "outfitIndex": 2
+      },
+      "meshNames": {
+        "body": "NPC_BODY_FEMALE_BASE",
+        "hair": "NPC_HAIR_LONG_BLACK",
+        "outfit": "NPC_OUTFIT_ARCHER_RANGER"
+      }
+    }
+  ],
+  "environmentMeshes": [
+    "BLDG_FRONTIER_COTTAGE_ABANDONED",
+    "BLDG_FRONTIER_COTTAGE_RESTORED",
+    "BLDG_IRRIGATION_GATE_RUIN",
+    "PROP_ROOT_COMPASS_STONE",
+    "PROP_FENCE_RECLAIMED",
+    "PROP_WELL_DRY_CISTERN",
+    "NATURE_TREE_ASH_DEAD",
+    "NATURE_TREE_SAPLING_RECOVERED",
+    "NATURE_TREE_FRONTIER_CANOPY_DRY",
+    "NATURE_TREE_FRONTIER_CANOPY_RECOVERED",
+    "NATURE_GRASS_TUFT_DRY",
+    "NATURE_GRASS_TUFT_NEW_SPROUT",
+    "NATURE_REED_CLUMP_WETLAND",
+    "NATURE_ROCK_ASH_LOW",
+    "NATURE_ROCK_ROOT_ORE",
+    "NATURE_WATER_CHANNEL_RESTORED",
+    "NATURE_CROP_SEEDLING_GRAIN",
+    "NATURE_ROOT_VINE_ANCIENT"
+  ]
+}
