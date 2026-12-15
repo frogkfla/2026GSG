@@ -72,7 +72,9 @@ namespace Platform
 #if defined(_WIN32)
         const std::wstring source = std::filesystem::u8path(sourceUtf8).wstring();
         const std::wstring destination = std::filesystem::u8path(destinationUtf8).wstring();
-        return MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        // The monitoring snapshot is replaced atomically and is regenerated
+        // regularly. Avoid forcing a disk flush on the game thread.
+        return MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 #else
         std::error_code error;
         std::filesystem::rename(std::filesystem::u8path(sourceUtf8), std::filesystem::u8path(destinationUtf8), error);

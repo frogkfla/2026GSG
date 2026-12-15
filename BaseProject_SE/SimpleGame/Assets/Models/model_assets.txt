@@ -28,3 +28,17 @@ FOGWOOD_FLOODPLAIN_TERRAIN|terrain|FrontierLowPoly/world_fogwood_floodplain.glb|
 VILLAGE_BUILDINGS_PROPS|building|FrontierLowPoly/world_village_props.glb|BLDG_*
 VILLAGE_PROPS|prop|FrontierLowPoly/world_village_props.glb|PROP_*
 COMBAT_FARMING_DROPS|prop|FrontierLowPoly/world_drops.glb|DROP_*
+
+# Village props, authored with their origin at ground level.
+VILLAGE_MARKET|prop|FrontierLowPoly/village_market_stall.glb|PROP_MARKET_STALL
+VILLAGE_CRATE|prop|FrontierLowPoly/village_wood_crate.glb|PROP_WOOD_CRATE
+VILLAGE_FENCE|prop|FrontierLowPoly/village_wood_fence.glb|PROP_WOOD_FENCE
+VILLAGE_LANTERN|prop|FrontierLowPoly/village_lantern.glb|PROP_LANTERN
+VILLAGE_BARREL|prop|FrontierLowPoly/village_barrel.glb|PROP_BARREL
+VILLAGE_BENCH|prop|FrontierLowPoly/village_bench.glb|PROP_BENCH
+VILLAGE_SIGN|prop|FrontierLowPoly/village_signpost.glb|PROP_SIGNPOST
+VILLAGE_PLANTER|prop|FrontierLowPoly/village_herb_planter.glb|PROP_HERB_PLANTER
+BOSS_IRRIGATION_SENTINEL|monster|FrontierLowPoly/irrigation_sentinel.glb|BOSS_IRRIGATION_SENTINEL
+BOSS_ROOT_CORRUPTOR|monster|FrontierLowPoly/root_corruptor.glb|BOSS_ROOT_CORRUPTOR
+LIFEWELL_CORE|prop|FrontierLowPoly/lifewell_core.glb|PROP_LIFEWELL_CORE
+COMPANION_FOX|npc|FrontierLowPoly/companion_fox.glb|NPC_COMPANION_FOX

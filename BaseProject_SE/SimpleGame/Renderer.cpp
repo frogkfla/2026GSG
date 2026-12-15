@@ -10,6 +10,7 @@
 #include <cstring>
 #include <cstddef>
 #include <sstream>
+#include <tuple>
 
 namespace
 {
@@ -113,6 +114,22 @@ namespace
         if (!loaded) return false;
         *font = cachedFont;
         return true;
+    }
+
+    float MeasureHudText(const std::wstring& text)
+    {
+        stbtt_fontinfo font = {};
+        if (!LoadFont(&font)) return 0.0f;
+        const float scale = stbtt_ScaleForPixelHeight(&font, 48.0f);
+        const std::vector<std::uint32_t> codepoints = Platform::WideToCodepoints(text);
+        int width = 36;
+        for (std::size_t i = 0; i < codepoints.size(); ++i)
+        {
+            int advance = 0, bearing = 0;
+            stbtt_GetCodepointHMetrics(&font, static_cast<int>(codepoints[i]), &advance, &bearing);
+            width += static_cast<int>(advance * scale) + 1;
+        }
+        return static_cast<float>((width + 2) / 3);
     }
 
     unsigned char ClampColor(int value)
@@ -310,19 +327,25 @@ void Renderer::DrawModel(const std::string& assetId, float x, float y, float siz
 		x > static_cast<float>(m_WindowSizeX) * 0.5f + screenPadding ||
 		y < -static_cast<float>(m_WindowSizeY) * 0.5f - screenPadding ||
 		y > static_cast<float>(m_WindowSizeY) * 0.5f + screenPadding) return;
-	std::vector<ModelAssets::NodeTransform> pose = asset->nodes;
-	if (animationName && asset->skinIndex >= 0)
-		m_ModelAssetLoader.SampleAnimation(assetId, animationName, timeSeconds, &pose, loopAnimation);
-	std::vector<Matrix4> nodeGlobals(pose.size());
-	std::vector<unsigned char> nodeState(pose.size(), 0);
-	for (std::size_t i = 0; i < pose.size(); ++i) BuildNodeMatrix(i, pose, nodeGlobals, nodeState);
-	std::vector<Matrix4> jointMatrices(asset->bones.size());
-	for (std::size_t i = 0; i < asset->bones.size(); ++i)
+	const bool preTransformed = !cached->second.empty() && cached->second.front().preTransformed;
+	std::vector<Matrix4> nodeGlobals;
+	std::vector<Matrix4> jointMatrices;
+	if (!preTransformed)
 	{
-		const int nodeIndex = asset->bones[i].nodeIndex;
-		if (nodeIndex >= 0 && static_cast<std::size_t>(nodeIndex) < nodeGlobals.size())
-			MultiplyMatrix(nodeGlobals[nodeIndex].value, asset->bones[i].inverseBindMatrix, jointMatrices[i].value);
-		else IdentityMatrix(jointMatrices[i].value);
+		std::vector<ModelAssets::NodeTransform> pose = asset->nodes;
+		if (animationName && asset->skinIndex >= 0)
+			m_ModelAssetLoader.SampleAnimation(assetId, animationName, timeSeconds, &pose, loopAnimation);
+		nodeGlobals.resize(pose.size());
+		std::vector<unsigned char> nodeState(pose.size(), 0);
+		for (std::size_t i = 0; i < pose.size(); ++i) BuildNodeMatrix(i, pose, nodeGlobals, nodeState);
+		jointMatrices.resize(asset->bones.size());
+		for (std::size_t i = 0; i < asset->bones.size(); ++i)
+		{
+			const int nodeIndex = asset->bones[i].nodeIndex;
+			if (nodeIndex >= 0 && static_cast<std::size_t>(nodeIndex) < nodeGlobals.size())
+				MultiplyMatrix(nodeGlobals[nodeIndex].value, asset->bones[i].inverseBindMatrix, jointMatrices[i].value);
+			else IdentityMatrix(jointMatrices[i].value);
+		}
 	}
 	// Static Blender rigs (such as Toto and the Gatekeeper) have skin bindings
 	// but no animation clips. Their exported mesh vertices already represent the
@@ -1392,7 +1415,8 @@ void Renderer::DrawTextBitmap(const std::wstring& text, float x, float y, float 
 
 void Renderer::DrawHudText(const std::wstring& text, float left, float top, float maxWidth)
 {
-    if (text.empty()) return;
+    if (text.empty() || top >= static_cast<float>(m_WindowSizeY) || top + 24.0f <= 0.0f ||
+        left >= static_cast<float>(m_WindowSizeX) || (maxWidth > 0.0f && left + maxWidth <= 0.0f)) return;
     std::map<std::wstring, CachedTextTexture>::iterator found = m_TextTextures.find(text);
     if (found == m_TextTextures.end())
     {
@@ -1409,4 +1433,50 @@ void Renderer::DrawHudText(const std::wstring& text, float left, float top, floa
     const float width = cached.width * scale;
     const float height = cached.height * scale;
     DrawTextTexture(cached.texture, left, top, width, height);
+}
+
+void Renderer::DrawHudWrappedText(const std::wstring& text, float left, float top, float maxWidth, int maxLines)
+{
+    if (text.empty() || maxWidth < 24.0f || maxLines <= 0) return;
+    using LayoutKey = std::tuple<std::wstring, int, int>;
+    static std::map<LayoutKey, std::vector<std::wstring>> layouts;
+    const LayoutKey key(text, static_cast<int>(maxWidth), maxLines);
+    const auto found = layouts.find(key);
+    if (found != layouts.end())
+    {
+        for (std::size_t i = 0; i < found->second.size(); ++i)
+            DrawHudText(found->second[i], left, top + static_cast<float>(i) * 24.0f, maxWidth);
+        return;
+    }
+    std::vector<std::wstring> lines;
+    std::size_t start = 0;
+    for (int line = 0; line < maxLines && start < text.size(); ++line)
+    {
+        while (start < text.size() && text[start] == L' ') ++start;
+        if (start == text.size()) break;
+        std::size_t end = start;
+        std::size_t lastSpace = std::wstring::npos;
+        while (end < text.size() && text[end] != L'\n')
+        {
+            if (MeasureHudText(text.substr(start, end - start + 1)) > maxWidth) break;
+            if (text[end] == L' ') lastSpace = end;
+            ++end;
+        }
+        if (end == start) ++end;
+        if (end < text.size() && text[end] != L'\n' && lastSpace != std::wstring::npos && lastSpace > start)
+            end = lastSpace;
+        std::wstring part = text.substr(start, end - start);
+        if (line == maxLines - 1 && end < text.size())
+        {
+            while (!part.empty() && MeasureHudText(part + L"…") > maxWidth) part.pop_back();
+            part += L"…";
+        }
+        lines.push_back(part);
+        start = end;
+        if (start < text.size() && text[start] == L'\n') ++start;
+    }
+    if (layouts.size() >= 512) layouts.clear();
+    layouts.emplace(key, lines);
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        DrawHudText(lines[i], left, top + static_cast<float>(i) * 24.0f, maxWidth);
 }

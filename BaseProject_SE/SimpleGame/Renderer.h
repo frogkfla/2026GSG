@@ -43,6 +43,7 @@ public:
 	void DrawTextBitmap(const std::wstring& text, float x, float y);
 	void DrawTextBitmap(const std::wstring& text, float x, float y, float maxWidth);
 	void DrawHudText(const std::wstring& text, float left, float top, float maxWidth);
+	void DrawHudWrappedText(const std::wstring& text, float left, float top, float maxWidth, int maxLines);
 	void DrawModel(const std::string& assetId, float x, float y, float size, float timeSeconds,
 		const char* animationName = "MOB_Idle", float tintR = 1.0f, float tintG = 1.0f, float tintB = 1.0f,
 		float originX = 0.0f, float originZ = 0.0f, bool isometric = false,

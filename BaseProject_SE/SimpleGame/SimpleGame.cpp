@@ -1,4 +1,4 @@
-/*
+﻿/*
 Copyright 2022 Lee Taek Hee (Tech University of Korea)
 
 This program is free software: you can redistribute it and/or modify
@@ -86,6 +86,15 @@ namespace
     const int kBossTarget = -1;
     enum CompanionMode { CompanionAuto = 1, CompanionAssist = 2, CompanionHold = 3 };
     CompanionMode g_CompanionMode = CompanionAssist;
+    enum CompanionKind { CompanionMole = 0, CompanionHawk, CompanionBoar, CompanionFox, CompanionCount };
+    CompanionKind g_ActiveCompanion = CompanionMole;
+    bool g_CompanionRecruited[CompanionCount] = {};
+    bool g_CompanionHintShown[CompanionCount] = {};
+    // 0: not met, 1: helping, 2: return to the animal, 3: joined.
+    int g_CompanionQuestState[CompanionCount] = {};
+    int g_CompanionQuestProgress[CompanionCount] = {};
+    bool g_ExplorationDiscovered[kRegionCount][2] = {};
+    int g_FoxGatherMask = 0;
     int g_TotoAttackTargetId = kNoEnemyTarget;
     float g_TotoImpactTimer = 0.0f;
     WorldPoint g_TotoImpactPoint = { 0.0f, 0.0f };
@@ -115,6 +124,17 @@ namespace
     int g_FloodResidentQuest = 0; // 0 available, 1 collecting, 2 report, 3 complete
     bool g_MistSeedsUnlocked = false;
     bool g_FloodSeedsUnlocked = false;
+    bool g_HighlandSeedsUnlocked = false;
+    bool g_HighlandHarvested[2] = {};
+    bool g_CitySeedsUnlocked = false;
+    bool g_CityHarvested[2] = {};
+    bool g_CityBossDefeated = false;
+    bool g_ScarSeedsUnlocked = false;
+    bool g_ScarHarvested[2] = {};
+    bool g_ScarBossDefeated = false;
+    bool g_SourceSeedUnlocked = false;
+    bool g_SourceSeedHarvested = false;
+    int g_EndingChoice = 0;
     bool g_MistCropsHarvested[2] = {};
     float g_SoilHealth = 35.0f;
     float g_MonitorWriteTimer = 0.0f;
@@ -131,6 +151,15 @@ namespace
     int g_FarmCharmCount = 0;
     int g_WeaponShardCount = 0;
     int g_HealingHerbCount = 0;
+    int g_HarvestMaterials = 0;
+    int g_OrganicMaterials = 0;
+    bool g_VillageGardenRestored[kRegionCount] = {};
+    struct VillageJob { int state; int harvestStart; int monsterStart; int gatherStart; int cycle; int type; float cooldown; };
+    VillageJob g_VillageJobs[kRegionCount] = {};
+    int g_MonstersDefeatedTotal = 0;
+    int g_GatheredTotal = 0;
+    float g_VillageRestCooldown[kRegionCount] = {};
+    float g_GatherCooldown[kRegionCount][3] = {};
     float g_FarmDropNoticeTimer = 0.0f;
     std::wstring g_ItemNotice;
     float g_ItemNoticeTimer = 0.0f;
@@ -164,6 +193,21 @@ namespace
     bool g_FloodPlantedPlots[3][3] = {};
     float g_FloodPlotGrowth[3][3] = {};
     int g_FloodPlotCropType[3][3] = { {-1,-1,-1}, {-1,-1,-1}, {-1,-1,-1} };
+    bool g_HighlandTilled[3][3] = {};
+    bool g_HighlandPlanted[3][3] = {};
+    float g_HighlandGrowth[3][3] = {};
+    int g_HighlandCrop[3][3] = { {-1,-1,-1}, {-1,-1,-1}, {-1,-1,-1} };
+    bool g_CityTilled[3][3] = {};
+    bool g_CityPlanted[3][3] = {};
+    float g_CityGrowth[3][3] = {};
+    int g_CityCrop[3][3] = { {-1,-1,-1}, {-1,-1,-1}, {-1,-1,-1} };
+    bool g_LateTilled[2][3][3] = {};
+    bool g_LatePlanted[2][3][3] = {};
+    float g_LateGrowth[2][3][3] = {};
+    int g_LateCrop[2][3][3] = {
+        {{-1,-1,-1},{-1,-1,-1},{-1,-1,-1}},
+        {{-1,-1,-1},{-1,-1,-1},{-1,-1,-1}}
+    };
     struct WorldDrop { bool active; int type; WorldPoint position; };
     WorldDrop g_WorldDrops[12] = {};
     const WorldPoint kMonster = { 335.0f, 15.0f };
@@ -206,7 +250,7 @@ namespace
     {
         return variant == 1 ? L"이끼등껍질" : (variant == 2 ? L"갈대늪지기" : L"잿바람 땅파괴자");
     }
-    const wchar_t* kRegionNames[kRegionCount] = { L"잿바람 변경지", L"안개숲", L"범람원", L"유리모래 협곡", L"부러진 능선", L"잿빛 과수원", L"근원샘 유역" };
+    const wchar_t* kRegionNames[kRegionCount] = { L"잿바람 변경지", L"안개숲", L"범람원", L"산악 고원", L"고대 관개도시", L"뿌리 상흔지", L"생명수 근원" };
     const wchar_t* kResidentNames[kRegionCount][10] = {
         {L"아라",L"마루",L"연우",L"태오",L"미나",L"건",L"해솔",L"라온",L"단비",L"우진"},
         {L"세린",L"이솔",L"나린",L"도하",L"초롱",L"이든",L"소담",L"가온",L"유리",L"하람"},
@@ -220,6 +264,7 @@ namespace
     enum { kResidentsPerRegion = 10, kResidentCount = kRegionCount * kResidentsPerRegion };
     struct TownResident { int region; int homeSlot; int personality; int heardRegion; float migrationCooldown; };
     TownResident g_TownResidents[kResidentCount] = {};
+    bool g_ResidentIntroduced[kResidentCount] = {};
     const int kHomesPerRegion = 12;
     // Houses and residents form an outer ring, leaving the central plots and quest props clear.
     const float kHouseOffsets[kHomesPerRegion][2] = { {-700,-480},{-350,-520},{0,-550},{350,-520},{700,-480},{750,-100},{700,350},{350,520},{-50,540},{-500,420},{-750,120},{-700,-180} };
@@ -283,13 +328,12 @@ namespace
             int newHome = -1;
             for (int slot = 0; slot < kHomesPerRegion; ++slot) if (!used[slot]) { newHome = slot; break; }
             if (newHome < 0) continue;
-            const int oldRegion = resident.region;
             resident.region = destination;
             resident.homeSlot = newHome;
             resident.heardRegion = -1;
             resident.migrationCooldown = 90.0f;
             ++g_ResidentMigrationCount;
-            std::wstring name = kResidentNames[oldRegion][i % kResidentsPerRegion];
+            std::wstring name = kResidentNames[i / kResidentsPerRegion][i % kResidentsPerRegion];
             PublishRegionNews(destination, name + L"이(가) " + kRegionNames[destination] + L"의 새 집으로 이사했습니다.");
             g_ItemNotice = name + L" 이주 · " + kRegionNames[destination] + L"에 새 보금자리를 마련했습니다";
             g_ItemNoticeTimer = 5.0f;
@@ -304,6 +348,28 @@ namespace
     const WorldPoint kMistwoodValve = PointAtMapScreen(kRegionTravelDistance * 1.5f, 0.0f);
     const WorldPoint kFloodplainStart = PointAtMapScreen(kRegionTravelDistance * 2.0f, 0.0f);
     const WorldPoint kFloodplainValve = PointAtMapScreen(kRegionTravelDistance * 2.0f + 210.0f, 40.0f);
+    const WorldPoint kHighlandFarm = PointAtMapScreen(kRegionTravelDistance * 3.0f - 140.0f, 245.0f);
+    const WorldPoint kHighlandChannel = PointAtMapScreen(kRegionTravelDistance * 3.0f + 200.0f, 60.0f);
+    const WorldPoint kCompanionMeeting[CompanionCount] = {
+        kMole, PointAtMapScreen(kRegionTravelDistance - 500.0f, -300.0f),
+        PointAtMapScreen(kRegionTravelDistance * 2.0f + 500.0f, -340.0f),
+        PointAtMapScreen(kRegionTravelDistance * 3.0f + 500.0f, -340.0f)
+    };
+    const WorldPoint kHawkNest = PointAtMapScreen(kRegionTravelDistance - 1050.0f, -610.0f);
+    const wchar_t* CompanionName(CompanionKind kind)
+    {
+        static const wchar_t* names[] = { L"토토", L"솔", L"멧돼지", L"여우" };
+        return names[static_cast<int>(kind)];
+    }
+    const WorldPoint kCityFarm = PointAtMapScreen(kRegionTravelDistance * 4.0f - 140.0f, 245.0f);
+    const WorldPoint kCityRecords = PointAtMapScreen(kRegionTravelDistance * 4.0f + 210.0f, 40.0f);
+    const WorldPoint kCityBoss = PointAtMapScreen(kRegionTravelDistance * 4.0f + 500.0f, -130.0f);
+    const WorldPoint kCityCore = PointAtMapScreen(kRegionTravelDistance * 4.0f + 630.0f, -130.0f);
+    const WorldPoint kScarFarm = PointAtMapScreen(kRegionTravelDistance * 5.0f - 140.0f, 245.0f);
+    const WorldPoint kScarRoot = PointAtMapScreen(kRegionTravelDistance * 5.0f + 210.0f, 40.0f);
+    const WorldPoint kScarBoss = PointAtMapScreen(kRegionTravelDistance * 5.0f + 500.0f, -130.0f);
+    const WorldPoint kSourceFarm = PointAtMapScreen(kRegionTravelDistance * 6.0f - 140.0f, 245.0f);
+    const WorldPoint kSourceCore = PointAtMapScreen(kRegionTravelDistance * 6.0f + 300.0f, 40.0f);
     const WorldPoint kStartingCamp = { -475.0f, -130.0f };
     const WorldPoint kDesertResident = PointAtMapScreen(-700.0f, -480.0f);
     const WorldPoint kMistResident = PointAtMapScreen(kRegionTravelDistance - 1350.0f, 900.0f);
@@ -333,13 +399,15 @@ namespace
         return state >= 3 ? L"완료" : (state == 2 ? L"보고 가능" : (state == 1 ? L"진행 중" : L"미수락"));
     }
 
-    int CountFarmCrops(bool planted[3][3], float growth[3][3], int seed)
+    int CountFarmCrops(bool planted[3][3], float growth[3][3], int cropType[3][3], int defaultSeed)
     {
         int count = 0;
-        const float growTime = CropGrowTime(seed);
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 3; ++column)
-                if (planted[row][column] && growth[row][column] >= growTime) ++count;
+            {
+                const int seed = cropType[row][column] < 0 ? defaultSeed : cropType[row][column];
+                if (planted[row][column] && growth[row][column] >= CropGrowTime(seed)) ++count;
+            }
         return count;
     }
 
@@ -354,7 +422,9 @@ namespace
             const int monsterRegion = static_cast<int>(std::round(((dx - dy) * kInvSqrtTwo) / kRegionTravelDistance));
             if (monsterRegion == region) ++count;
         }
-        if (region == 0 && g_QuestStep == 3 && !g_MonsterDefeated) ++count;
+        if ((region == 0 && g_QuestStep == 3 && !g_MonsterDefeated) ||
+            (region == 4 && g_QuestStep == 19 && !g_CityBossDefeated) ||
+            (region == 5 && g_QuestStep == 24 && !g_ScarBossDefeated)) ++count;
         return count;
     }
 
@@ -374,10 +444,12 @@ namespace
             << ",\"nextLevelExperience\":" << g_NextLevelExperience << ",\"health\":" << g_PlayerHealth
             << ",\"maxHealth\":5,\"x\":" << g_PlayerX << ",\"y\":" << g_PlayerY
             << ",\"mainQuestStep\":" << g_QuestStep << "},";
-        json << "\"companion\":{\"name\":\"토토\",\"rescued\":" << (g_MoleRescued ? "true" : "false")
+        json << "\"companion\":{\"name\":" << JsonString(CompanionName(g_ActiveCompanion)) << ",\"rescued\":" << (g_MoleRescued ? "true" : "false")
             << ",\"following\":" << (g_TotoFollowing ? "true" : "false")
             << ",\"command\":" << JsonString(companionMode)
-            << ",\"attacking\":" << (g_TotoAttackTimer > 0.0f ? "true" : "false") << "},";
+            << ",\"attacking\":" << (g_TotoAttackTimer > 0.0f ? "true" : "false") << ",\"unlockedCount\":"
+            << (static_cast<int>(g_CompanionRecruited[0]) + static_cast<int>(g_CompanionRecruited[1]) +
+                static_cast<int>(g_CompanionRecruited[2]) + static_cast<int>(g_CompanionRecruited[3])) << "},";
         json << "\"counts\":{\"npcs\":" << npcCount << ",\"monsters\":" << monsterCount << ",\"residentMigrations\":" << g_ResidentMigrationCount << "},";
         json << "\"regions\":[";
         for (int r = 0; r < kRegionCount; ++r)
@@ -390,6 +462,8 @@ namespace
                 << ",\"villageStatus\":" << JsonString(!unlocked ? L"미개방" : (recovered ? L"회복됨" : L"정착 중"))
                 << ",\"npcCount\":" << (unlocked ? CountTownResidents(r) : 0) << ",\"homeCount\":" << (unlocked ? kHomesPerRegion : 0)
                 << ",\"monsterCount\":" << CountMonstersInRegion(r) << ",\"waterFlowing\":" << (recovered ? "true" : "false")
+                << ",\"gardenRestored\":" << (g_VillageGardenRestored[r] ? "true" : "false")
+                << ",\"villageJob\":" << JsonString(g_VillageJobs[r].state == 0 ? L"의뢰 가능" : (g_VillageJobs[r].state == 1 ? L"진행 중" : L"완료"))
                 << ",\"letter\":" << JsonString(g_RegionLetter[r]) << '}';
         }
         json << "],\"npcs\":[";
@@ -415,12 +489,15 @@ namespace
         json << "],";
         json << "\"farming\":{\"soilHealth\":" << g_SoilHealth << ",\"plantedCount\":";
         int planted = 0;
-        for (int region = 0; region < 3; ++region)
+        for (int region = 0; region < 7; ++region)
             for (int row = 0; row < 3; ++row)
                 for (int column = 0; column < 3; ++column)
-                    if (region == 0 ? g_PlantedPlots[row][column] : (region == 1 ? g_MistPlantedPlots[row][column] : g_FloodPlantedPlots[row][column])) ++planted;
-        json << planted << ",\"readyToHarvest\":" << (CountFarmCrops(g_PlantedPlots, g_PlotGrowth, 0) +
-            CountFarmCrops(g_MistPlantedPlots, g_MistPlotGrowth, 1) + CountFarmCrops(g_FloodPlantedPlots, g_FloodPlotGrowth, 3)) << "},";
+                    if (region == 0 ? g_PlantedPlots[row][column] : (region == 1 ? g_MistPlantedPlots[row][column] : (region == 2 ? g_FloodPlantedPlots[row][column] : (region == 3 ? g_HighlandPlanted[row][column] : (region == 4 ? g_CityPlanted[row][column] : g_LatePlanted[region - 5][row][column]))))) ++planted;
+        json << planted << ",\"readyToHarvest\":" << (CountFarmCrops(g_PlantedPlots, g_PlotGrowth, g_PlotCropType, 0) +
+            CountFarmCrops(g_MistPlantedPlots, g_MistPlotGrowth, g_MistPlotCropType, 1) + CountFarmCrops(g_FloodPlantedPlots, g_FloodPlotGrowth, g_FloodPlotCropType, 3) +
+            CountFarmCrops(g_HighlandPlanted, g_HighlandGrowth, g_HighlandCrop, 5) + CountFarmCrops(g_CityPlanted, g_CityGrowth, g_CityCrop, 7) +
+            CountFarmCrops(g_LatePlanted[0], g_LateGrowth[0], g_LateCrop[0], 9) + CountFarmCrops(g_LatePlanted[1], g_LateGrowth[1], g_LateCrop[1], 11)) << "},";
+        json << "\"ending\":{\"choice\":" << g_EndingChoice << ",\"completed\":" << (g_QuestStep == 30 ? "true" : "false") << "},";
         json << "\"receivedMessage\":{\"type\":\"world_state\",\"payloadVersion\":1}}";
         return json.str();
     }
@@ -534,16 +611,17 @@ namespace
 
     void AddExperience(int amount)
     {
-        if (amount <= 0 || g_PlayerLevel >= 10) return;
+        if (amount <= 0 || g_PlayerLevel >= 50) return;
         g_Experience += amount;
-        while (g_PlayerLevel < 10 && g_Experience >= g_NextLevelExperience)
+        while (g_PlayerLevel < 50 && g_Experience >= g_NextLevelExperience)
         {
             g_Experience -= g_NextLevelExperience;
             ++g_PlayerLevel;
             g_NextLevelExperience = g_PlayerLevel == 3 ? 100 : 45 + (g_PlayerLevel - 3) * 8;
             g_ItemNotice = g_PlayerLevel == 2 ? L"레벨 2 달성 · 밭 관리가 익숙해졌습니다" :
                 (g_PlayerLevel == 3 ? L"레벨 3 달성 · 수문 지역 진입 조건 달성" :
-                (g_PlayerLevel == 10 ? L"레벨 10 달성 · 범람원 진입 조건 달성" : L"레벨 상승 · 탐험 준비가 갖춰졌습니다"));
+                (g_PlayerLevel == 10 ? L"레벨 10 달성 · 범람원 진입 조건 달성" :
+                (g_PlayerLevel == 20 ? L"레벨 20 달성 · 산악 고원 진입 조건 달성" : L"레벨 상승 · 탐험 준비가 갖춰졌습니다")));
             g_ItemNoticeTimer = 5.0f;
         }
     }
@@ -596,8 +674,8 @@ namespace
 
     bool IsInsideFarm(float x, float y)
     {
-        const WorldPoint centers[] = { kFarm, kMistwoodFarm, kFloodplainFarm };
-        const int count = g_FloodplainEntered ? 3 : (g_MistwoodEntered ? 2 : 1);
+        const WorldPoint centers[] = { kFarm, kMistwoodFarm, kFloodplainFarm, kHighlandFarm, kCityFarm, kScarFarm, kSourceFarm };
+        const int count = IsRegionUnlocked(6) ? 7 : (IsRegionUnlocked(5) ? 6 : (IsRegionUnlocked(4) ? 5 : (IsRegionUnlocked(3) ? 4 : (g_FloodplainEntered ? 3 : (g_MistwoodEntered ? 2 : 1)))));
         for (int i = 0; i < count; ++i)
         {
             const float dx = x - centers[i].x, dy = y - centers[i].y;
@@ -616,19 +694,32 @@ namespace
         case 2: return L"뿌리콩";
         case 3: return L"갈대벼";
         case 4: return L"물잠자리풀";
+        case 5: return L"돌감자";
+        case 6: return L"바람보리";
+        case 7: return L"호박뿌리";
+        case 8: return L"기억씨앗";
+        case 9: return L"정화무";
+        case 10: return L"잿빛덩굴";
+        case 11: return L"근원 씨앗";
         default: return L"기본 곡물";
         }
     }
 
     float CropGrowTime(int seed)
     {
-        const float base = seed == 0 ? 5.0f : (seed == 1 ? 4.0f : (seed == 2 ? 6.0f : (seed == 3 ? 6.5f : 4.5f)));
+        const float base = seed == 0 ? 5.0f : (seed == 1 ? 4.0f : (seed == 2 ? 6.0f : (seed == 3 ? 6.5f : (seed == 5 ? 7.0f : (seed == 6 ? 6.0f : 4.5f)))));
         return MaxFloat(1.8f, base - 0.65f * g_FarmCharmCount);
+    }
+
+    float CompanionGrowthMultiplier(WorldPoint farm)
+    {
+        return g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionMole &&
+            Distance(g_PlayerX, g_PlayerY, farm.x, farm.y) < 210.0f ? 1.25f : 1.0f;
     }
 
     int UnlockedSeedCount()
     {
-        return g_FloodSeedsUnlocked ? 5 : (g_MistSeedsUnlocked ? 3 : 1);
+        return g_SourceSeedUnlocked ? 12 : (g_ScarSeedsUnlocked ? 11 : (g_CitySeedsUnlocked ? 9 : (g_HighlandSeedsUnlocked ? 7 : (g_FloodSeedsUnlocked ? 5 : (g_MistSeedsUnlocked ? 3 : 1)))));
     }
 
     WorldPoint MapScreenToWorld(float screenX, float screenY)
@@ -638,6 +729,66 @@ namespace
             kBackdropCenter.y + (screenY - screenX) * kInvSqrtTwo
         };
         return point;
+    }
+
+    WorldPoint VillageGardenPosition(int region)
+    {
+        return MapScreenToWorld(region * kRegionTravelDistance - 560.0f, 360.0f);
+    }
+
+    WorldPoint VillageActivityPosition(int region, int activity)
+    {
+        const float scale = region == 0 ? 1.0f : 1.8f;
+        static const float offsets[][2] = {
+            { 620.0f, -410.0f }, // market
+            { -440.0f, 455.0f }, // bench
+            { 480.0f, 420.0f } // request post
+        };
+        return MapScreenToWorld(region * kRegionTravelDistance + offsets[activity][0] * scale,
+            offsets[activity][1] * scale);
+    }
+
+    WorldPoint GatherPosition(int region, int index)
+    {
+        static const float offsets[][2] = { {-640.0f, 470.0f}, {640.0f, 470.0f}, {-520.0f, -320.0f} };
+        const float scale = region == 0 ? 1.0f : 1.45f;
+        return MapScreenToWorld(region * kRegionTravelDistance + offsets[index][0] * scale, offsets[index][1] * scale);
+    }
+
+    WorldPoint ExplorationPosition(int region, int index)
+    {
+        const float offsets[2][2] = { { -150.0f, -530.0f }, { 400.0f, -520.0f } };
+        return MapScreenToWorld(region * kRegionTravelDistance + offsets[index][0], offsets[index][1]);
+    }
+
+    int RegionAtWorld(float x, float y)
+    {
+        const float mapX = ((x - kBackdropCenter.x) - (y - kBackdropCenter.y)) * kInvSqrtTwo;
+        return static_cast<int>(ClampFloat(std::round(mapX / kRegionTravelDistance), 0.0f, static_cast<float>(kRegionCount - 1)));
+    }
+
+    void AdvanceCompanionQuest(int kind)
+    {
+        if (g_CompanionQuestState[kind] != 1) return;
+        ++g_CompanionQuestProgress[kind];
+        if (g_CompanionQuestProgress[kind] >= 2)
+        {
+            g_CompanionQuestState[kind] = 2;
+            g_ItemNotice = std::wstring(CompanionName(static_cast<CompanionKind>(kind))) + L"의 부탁 완료 · 동물에게 돌아가 G로 대화하세요";
+        }
+        else
+            g_ItemNotice = std::wstring(CompanionName(static_cast<CompanionKind>(kind))) + L"의 부탁 · 1 / 2";
+        g_ItemNoticeTimer = 5.0f;
+    }
+
+    WorldPoint ResidentPosition(int id)
+    {
+        const TownResident& resident = g_TownResidents[id];
+        const float scale = resident.region == 0 ? 1.0f : 1.8f;
+        const float phase = g_SceneTime * 0.34f + id * 1.7f;
+        return MapScreenToWorld(resident.region * kRegionTravelDistance +
+            kHouseOffsets[resident.homeSlot][0] * scale + std::sin(phase) * 34.0f,
+            kHouseOffsets[resident.homeSlot][1] * scale + std::sin(g_SceneTime * 0.7f + id) * 5.0f);
     }
 
     int ActiveAmbientMonsterCount()
@@ -769,14 +920,14 @@ namespace
                 const WorldPoint plot = { farmCenter.x + (plotX + plotY) * kInvSqrtTwo,
                     farmCenter.y + (plotY - plotX) * kInvSqrtTwo };
                 WorldToScreen(plot.x, plot.y, &plotSX, &plotSY);
-                const bool planted = region == 2 ? g_FloodPlantedPlots[row][column] :
+                const bool planted = region >= 5 ? g_LatePlanted[region - 5][row][column] : region == 4 ? g_CityPlanted[row][column] : region == 3 ? g_HighlandPlanted[row][column] : region == 2 ? g_FloodPlantedPlots[row][column] :
                     (region == 1 ? g_MistPlantedPlots[row][column] : g_PlantedPlots[row][column]);
-                const bool tilled = region == 2 ? g_FloodTilledPlots[row][column] :
+                const bool tilled = region >= 5 ? g_LateTilled[region - 5][row][column] : region == 4 ? g_CityTilled[row][column] : region == 3 ? g_HighlandTilled[row][column] : region == 2 ? g_FloodTilledPlots[row][column] :
                     (region == 1 ? g_MistTilledPlots[row][column] : g_TilledPlots[row][column]);
-                const int storedCropType = region == 2 ? g_FloodPlotCropType[row][column] :
+                const int storedCropType = region >= 5 ? g_LateCrop[region - 5][row][column] : region == 4 ? g_CityCrop[row][column] : region == 3 ? g_HighlandCrop[row][column] : region == 2 ? g_FloodPlotCropType[row][column] :
                     (region == 1 ? g_MistPlotCropType[row][column] : g_PlotCropType[row][column]);
                 const int cropType = storedCropType < 0 ? 0 : storedCropType;
-                const float growth = region == 2 ? g_FloodPlotGrowth[row][column] :
+                const float growth = region >= 5 ? g_LateGrowth[region - 5][row][column] : region == 4 ? g_CityGrowth[row][column] : region == 3 ? g_HighlandGrowth[row][column] : region == 2 ? g_FloodPlotGrowth[row][column] :
                     (region == 1 ? g_MistPlotGrowth[row][column] : g_PlotGrowth[row][column]);
                 const float maturity = planted ? ClampUnit(growth / CropGrowTime(cropType)) : 0.0f;
                 const float modelOriginX = !tilled && !planted ? 0.0f :
@@ -828,7 +979,7 @@ namespace
         }
         const float labelX = sx + g_WindowWidth * 0.5f - 72.0f;
         const float labelY = g_WindowHeight * 0.5f - sy - kFarmHalfHeight - 44.0f;
-        std::wstring label = floodplain ? L"범람원 논밭 · " : (region == 1 ? L"안개숲 약초밭 · " : L"잿바람 밭 · ");
+        std::wstring label = region == 6 ? L"근원 밭 · " : (region == 5 ? L"상흔지 정화밭 · " : (region == 4 ? L"관개도시 유적밭 · " : (region == 3 ? L"산악 고원 계단밭 · " : (floodplain ? L"범람원 논밭 · " : (region == 1 ? L"안개숲 약초밭 · " : L"잿바람 밭 · ")))));
         label += SeedName(g_SelectedSeed);
         label += L" · F 심기/수확";
         g_Renderer->DrawHudText(label, labelX, labelY, 210.0f);
@@ -839,6 +990,10 @@ namespace
         DrawFarmAt(kFarm, 0);
         if (g_MistwoodEntered) DrawFarmAt(kMistwoodFarm, 1);
         if (g_FloodplainEntered) DrawFarmAt(kFloodplainFarm, 2);
+        if (IsRegionUnlocked(3)) DrawFarmAt(kHighlandFarm, 3);
+        if (IsRegionUnlocked(4)) DrawFarmAt(kCityFarm, 4);
+        if (IsRegionUnlocked(5)) DrawFarmAt(kScarFarm, 5);
+        if (IsRegionUnlocked(6)) DrawFarmAt(kSourceFarm, 6);
     }
 
     void DrawResident(WorldPoint position, int style, const wchar_t* name, int questState)
@@ -875,6 +1030,19 @@ namespace
 
     void DrawSettlements()
     {
+        struct VillageDecoration { const char* asset; float x; float y; float size; };
+        static const VillageDecoration decorations[] = {
+            { "VILLAGE_MARKET", 620.0f, -410.0f, 22.0f },
+            { "VILLAGE_CRATE", 690.0f, -400.0f, 16.0f },
+            { "VILLAGE_BARREL", 730.0f, -420.0f, 16.0f },
+            { "VILLAGE_BENCH", -440.0f, 455.0f, 21.0f },
+            { "VILLAGE_PLANTER", -620.0f, 445.0f, 17.0f },
+            { "VILLAGE_SIGN", 570.0f, 310.0f, 20.0f },
+            { "VILLAGE_LANTERN", -710.0f, 225.0f, 19.0f },
+            { "VILLAGE_LANTERN", 710.0f, 220.0f, 19.0f },
+            { "VILLAGE_FENCE", -720.0f, -350.0f, 18.0f },
+            { "VILLAGE_FENCE", 720.0f, -315.0f, 18.0f }
+        };
         for (int region = 0; region < kRegionCount; ++region)
         {
             if (!IsRegionUnlocked(region)) continue;
@@ -882,6 +1050,30 @@ namespace
             float cx, cy;
             WorldToScreen(center.x, center.y, &cx, &cy);
             if (std::abs(cx) > g_WindowWidth * 0.5f + 2500.0f || std::abs(cy) > g_WindowHeight * 0.5f + 2000.0f) continue;
+            const float decorationScale = region == 0 ? 1.0f : 1.8f;
+            // Two peripheral lanes connect the houses while leaving the shared fields open.
+            for (int lane = -1; lane <= 1; lane += 2)
+            {
+                const WorldPoint road = MapScreenToWorld(region * kRegionTravelDistance, lane * 500.0f * decorationScale);
+                float roadX, roadY;
+                WorldToScreen(road.x, road.y, &roadX, &roadY);
+                if (std::abs(roadY) < g_WindowHeight * 0.5f + 50.0f)
+                    g_Renderer->DrawMaterialRect(roadX, roadY, 760.0f * decorationScale, 25.0f, 1, 18.0f * decorationScale, 1.0f);
+            }
+            for (const VillageDecoration& decoration : decorations)
+            {
+                const WorldPoint point = MapScreenToWorld(region * kRegionTravelDistance + decoration.x * decorationScale,
+                    decoration.y * decorationScale);
+                float dx, dy;
+                WorldToScreen(point.x, point.y, &dx, &dy);
+                if (std::abs(dx) > g_WindowWidth * 0.5f + 100.0f ||
+                    std::abs(dy) > g_WindowHeight * 0.5f + 100.0f) continue;
+                g_Renderer->DrawShadow(dx, dy - 3.0f, decoration.size * 1.2f, decoration.size * 0.4f, 0.48f);
+                g_Renderer->DrawModel(decoration.asset, dx, dy, decoration.size, g_SceneTime,
+                    NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                if (std::strcmp(decoration.asset, "VILLAGE_LANTERN") == 0)
+                    g_Renderer->AddPointLight(dx, dy + 18.0f, 120.0f, 1.0f, 0.68f, 0.32f, 0.32f);
+            }
             for (int slot = 0; slot < kHomesPerRegion; ++slot)
             {
                 int residentId = -1;
@@ -900,6 +1092,25 @@ namespace
                     g_Renderer->DrawShadow(hx, hy - 9.0f, 57.0f, 23.0f, 0.58f);
                     g_Renderer->DrawModelAssembly("BLDG_VILLAGE_COTTAGE_", hx, hy + 4.0f, 18.0f,
                         g_SceneTime, NULL, region == 1 ? 0.90f : 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                    if (residentId >= 0)
+                    {
+                        for (int index = 0; index < 2; ++index)
+            {
+                if (g_ExplorationDiscovered[region][index]) continue;
+                const WorldPoint point = ExplorationPosition(region, index);
+                float ex, ey;
+                WorldToScreen(point.x, point.y, &ex, &ey);
+                if (std::abs(ex) > g_WindowWidth * 0.5f + 55.0f || std::abs(ey) > g_WindowHeight * 0.5f + 55.0f) continue;
+                g_Renderer->DrawShadow(ex, ey - 3.0f, 18.0f, 7.0f, 0.4f);
+                g_Renderer->DrawModel("VILLAGE_SIGN", ex, ey, 14.0f, g_SceneTime, NULL, 0.9f, 0.85f, 0.7f, 0.0f, 0.0f, true);
+                if (Distance(g_PlayerX, g_PlayerY, point.x, point.y) < 140.0f)
+                    g_Renderer->DrawHudText(L"여행자의 흔적 · G 조사", ex + g_WindowWidth * 0.5f - 55.0f, g_WindowHeight * 0.5f - ey - 48.0f, 140.0f);
+            }
+            const bool recovered = region == 0 ? g_WaterFlowing : (region == 1 ? g_MistSeedsUnlocked : (region == 2 ? g_FloodplainWaterBalanced : g_RegionRestored[region]));
+                        const char* prop = recovered ? "VILLAGE_PLANTER" : (slot % 2 == 0 ? "VILLAGE_BARREL" : "VILLAGE_CRATE");
+                        g_Renderer->DrawModel(prop, hx + 48.0f, hy - 12.0f, 11.0f, g_SceneTime,
+                            NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                    }
                 }
                 if (residentId >= 0)
                 {
@@ -907,14 +1118,17 @@ namespace
                     const bool questActive = (residentId == 0 && g_DesertResidentQuest > 0 && g_DesertResidentQuest < 3) ||
                         (residentId == 10 && g_MistResidentQuest > 0 && g_MistResidentQuest < 3) ||
                         (residentId == 20 && g_FloodResidentQuest > 0 && g_FloodResidentQuest < 3);
-                    const WorldPoint residentPos = residentId == 0 ? kDesertResident : (residentId == 10 ? kMistResident : (residentId == 20 ? kFloodResident : house));
+                    const WorldPoint residentPos = keyResident ? house : ResidentPosition(residentId);
                     float rx, ry;
                     WorldToScreen(residentPos.x, residentPos.y, &rx, &ry);
                     if (!keyResident && std::abs(hx) < g_WindowWidth * 0.5f + 150.0f && std::abs(hy) < g_WindowHeight * 0.5f + 120.0f)
                     {
-                        const float wander = std::sin(g_SceneTime * 0.34f + residentId * 1.7f) * 34.0f;
-                        const float wx = rx + wander;
-                        const float wy = ry + std::sin(g_SceneTime * 0.7f + residentId) * 5.0f;
+                        const float wx = rx;
+                        const float wy = ry;
+                        const float velocity = std::cos(g_SceneTime * 0.34f + residentId * 1.7f);
+                        const bool walking = std::abs(velocity) > 0.25f;
+                        const char* animation = walking ? "NPC_Walk" : "NPC_Idle";
+                        const float yaw = walking ? FacingYaw(velocity < 0.0f ? 1 : 2) : 0.0f;
                         const float hue = 0.18f + 0.13f * (g_TownResidents[residentId].personality % 4);
                         g_Renderer->DrawShadow(wx, wy - 3.0f, 15.0f, 6.0f, 0.45f);
                         const char* residentModel = residentId % 3 == 0 ? "NPC_BODY_MALE_BASE" : "NPC_BODY_FEMALE_BASE";
@@ -924,16 +1138,67 @@ namespace
                         const char* hairModel = residentId % 2 == 0 ? "NPC_HAIR_SHORT_BROWN" : "NPC_HAIR_LONG_BLACK";
                         const float tint = 0.88f + hue * 0.12f;
                         g_Renderer->DrawModel(residentModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
-                            "NPC_Idle", tint, 0.94f, 0.88f);
+                            animation, tint, 0.94f, 0.88f, 0.0f, 0.0f, false, yaw);
                         g_Renderer->DrawModel(outfitModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
-                            "NPC_Idle", 1.0f, 1.0f, 1.0f);
+                            animation, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, false, yaw);
                         g_Renderer->DrawModel(hairModel, wx, wy + 16.0f, 13.0f, g_SceneTime,
-                            "NPC_Idle", 1.0f, 1.0f, 1.0f);
+                            animation, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, false, yaw);
                         if (std::abs(wx) < 72.0f && std::abs(wy) < 90.0f)
                             g_Renderer->DrawHudText(kResidentNames[residentId / 10][residentId % 10],
                                 wx + g_WindowWidth * 0.5f - 30.0f, g_WindowHeight * 0.5f - wy - 34.0f, 76.0f);
                     }
                     (void)questActive;
+                }
+            }
+            for (int activity = 0; activity < 3; ++activity)
+            {
+                const WorldPoint station = VillageActivityPosition(region, activity);
+                float ax, ay;
+                WorldToScreen(station.x, station.y, &ax, &ay);
+                if (std::abs(ax) > g_WindowWidth * 0.5f + 100.0f || std::abs(ay) > g_WindowHeight * 0.5f + 100.0f) continue;
+                if (activity == 2)
+                {
+                    g_Renderer->DrawShadow(ax, ay - 5.0f, 25.0f, 10.0f, 0.45f);
+                    g_Renderer->DrawModel("VILLAGE_SIGN", ax, ay, 20.0f, g_SceneTime,
+                        NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                }
+                if (activity == 2 || Distance(g_PlayerX, g_PlayerY, station.x, station.y) < 145.0f)
+                {
+                    const wchar_t* label = activity == 0 ? L"교환 상점 · G" : (activity == 1 ? L"휴식 벤치 · G" :
+                        (g_VillageJobs[region].state == 1 ? L"마을 의뢰 진행 중 · G" : L"마을 의뢰 · G"));
+                    g_Renderer->DrawHudText(label, ax + g_WindowWidth * 0.5f - 52.0f,
+                        g_WindowHeight * 0.5f - ay - 65.0f, 125.0f);
+                }
+            }
+            for (int index = 0; index < 3; ++index)
+            {
+                const WorldPoint patch = GatherPosition(region, index);
+                float px, py;
+                WorldToScreen(patch.x, patch.y, &px, &py);
+                if (std::abs(px) > g_WindowWidth * 0.5f + 55.0f || std::abs(py) > g_WindowHeight * 0.5f + 55.0f) continue;
+                const bool available = g_GatherCooldown[region][index] <= 0.0f;
+                g_Renderer->DrawShadow(px, py - 3.0f, 22.0f, 8.0f, 0.4f);
+                g_Renderer->DrawModel("VILLAGE_PLANTER", px, py, 16.0f, g_SceneTime, NULL,
+                    available ? 1.0f : 0.55f, available ? 1.0f : 0.55f, available ? 1.0f : 0.55f,
+                    0.0f, 0.0f, true);
+                const float revealRange = g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionFox ? 360.0f : 120.0f;
+                if (available && Distance(g_PlayerX, g_PlayerY, patch.x, patch.y) < revealRange)
+                    g_Renderer->DrawHudText(L"약초 채집 · G", px + g_WindowWidth * 0.5f - 40.0f,
+                        g_WindowHeight * 0.5f - py - 45.0f, 100.0f);
+            }
+            const bool recovered = region == 0 ? g_WaterFlowing : (region == 1 ? g_MistSeedsUnlocked : (region == 2 ? g_FloodplainWaterBalanced : g_RegionRestored[region]));
+            if (recovered)
+            {
+                const float wander = std::sin(g_SceneTime * 0.55f + region) * 45.0f;
+                const WorldPoint wildlife = MapScreenToWorld(region * kRegionTravelDistance - 260.0f + wander, -390.0f);
+                float wx, wy;
+                WorldToScreen(wildlife.x, wildlife.y, &wx, &wy);
+                if (std::abs(wx) < g_WindowWidth * 0.5f + 50.0f && std::abs(wy) < g_WindowHeight * 0.5f + 50.0f)
+                {
+                    g_Renderer->DrawShadow(wx, wy - 5.0f, 18.0f, 6.0f, 0.4f);
+                    g_Renderer->DrawModel("MOB_BRAMBLEHARE", wx, wy + 9.0f, 16.0f, g_SceneTime,
+                        "MOB_Walk", 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, false,
+                        FacingYaw(std::cos(g_SceneTime * 0.55f + region) < 0.0f ? 1 : 2));
                 }
             }
             const WorldPoint board = MapScreenToWorld(region * kRegionTravelDistance, 260.0f);
@@ -947,7 +1212,147 @@ namespace
                 g_Renderer->DrawHudText(kRegionNames[region], bx + g_WindowWidth * 0.5f - 44.0f,
                     g_WindowHeight * 0.5f - by - 55.0f, 100.0f);
             }
+
+            const WorldPoint garden = VillageGardenPosition(region);
+            float gx, gy;
+            WorldToScreen(garden.x, garden.y, &gx, &gy);
+            if (std::abs(gx) < g_WindowWidth * 0.5f + 110.0f && std::abs(gy) < g_WindowHeight * 0.5f + 100.0f)
+            {
+                const bool restored = g_VillageGardenRestored[region];
+                g_Renderer->DrawShadow(gx, gy - 8.0f, 84.0f, 30.0f, 0.50f);
+                g_Renderer->DrawMaterialRect(gx, gy, 75.0f, 37.0f, restored ? 2 : 0, 2.0f, 1.0f);
+                for (int plant = 0; plant < 5; ++plant)
+                {
+                    const float px = gx - 55.0f + plant * 26.0f;
+                    const float py = gy + (plant % 2 ? 9.0f : -7.0f);
+                    g_Renderer->DrawEllipse(px, py, 11.0f, 5.0f, 0.24f, 0.18f, 0.11f, 0.85f);
+                    if (restored)
+                    {
+                        g_Renderer->DrawSolidRectSized(px, py + 8.0f, 2.0f, 9.0f, 0.28f, 0.50f, 0.23f, 1.0f);
+                        g_Renderer->DrawEllipse(px - 4.0f, py + 13.0f, 6.0f, 4.0f, 0.38f, 0.64f, 0.27f, 1.0f);
+                        g_Renderer->DrawEllipse(px + 4.0f, py + 17.0f, 6.0f, 4.0f, 0.50f, 0.72f, 0.32f, 1.0f);
+                    }
+                }
+                g_Renderer->DrawHudText(restored ? L"공동 정원 · 회복됨" : L"공동 정원 · G 복구",
+                    gx + g_WindowWidth * 0.5f - 58.0f, g_WindowHeight * 0.5f - gy - 67.0f, 150.0f);
+            }
         }
+    }
+
+    bool IsVillageThreatNearby()
+    {
+        for (int i = 0; i < kSmallMonsterCount; ++i)
+            if (g_SmallMonsters[i].active && Distance(g_PlayerX, g_PlayerY,
+                g_SmallMonsters[i].position.x, g_SmallMonsters[i].position.y) < 280.0f) return true;
+        if ((g_QuestStep == 3 && !g_MonsterDefeated && Distance(g_PlayerX, g_PlayerY, kMonster.x, kMonster.y) < 340.0f) ||
+            (g_QuestStep == 19 && !g_CityBossDefeated && Distance(g_PlayerX, g_PlayerY, kCityBoss.x, kCityBoss.y) < 340.0f) ||
+            (g_QuestStep == 24 && !g_ScarBossDefeated && Distance(g_PlayerX, g_PlayerY, kScarBoss.x, kScarBoss.y) < 340.0f)) return true;
+        return false;
+    }
+
+    bool TryInteractWithVillageActivity()
+    {
+        for (int region = 0; region < kRegionCount; ++region)
+        {
+            if (!IsRegionUnlocked(region)) continue;
+            for (int activity = 0; activity < 3; ++activity)
+            {
+                const WorldPoint point = VillageActivityPosition(region, activity);
+                if (Distance(g_PlayerX, g_PlayerY, point.x, point.y) >= 80.0f) continue;
+                if (activity == 0)
+                {
+                    if (g_HarvestMaterials < 2)
+                        g_ItemNotice = L"교환 상점 · 수확물 2개로 회복 약초 2개를 교환할 수 있습니다";
+                    else
+                    {
+                        g_HarvestMaterials -= 2;
+                        g_HealingHerbCount += 2;
+                        g_ItemNotice = L"상인과 교환 · 수확물 2개 → 회복 약초 2개";
+                    }
+                }
+                else if (activity == 1)
+                {
+                    if (IsVillageThreatNearby()) g_ItemNotice = L"주변 마물이 사라진 뒤에 쉴 수 있습니다";
+                    else if (g_PlayerHealth >= 5.0f) g_ItemNotice = L"벤치에서 잠시 쉬었습니다 · 생명력이 가득합니다";
+                    else if (g_VillageRestCooldown[region] > 0.0f) g_ItemNotice = L"벤치에서 충분히 쉰 뒤 다시 회복할 수 있습니다";
+                    else
+                    {
+                        g_PlayerHealth = MinFloat(5.0f, g_PlayerHealth + 2.0f);
+                        g_VillageRestCooldown[region] = 60.0f;
+                        g_ItemNotice = L"마을에서 휴식 · 생명력 2 회복";
+                    }
+                }
+                else
+                {
+                    VillageJob& job = g_VillageJobs[region];
+                    if (job.state == 0)
+                    {
+                        job.state = 1;
+                        job.harvestStart = g_HarvestedCropCount;
+                        job.monsterStart = g_MonstersDefeatedTotal;
+                        job.gatherStart = g_GatheredTotal;
+                        job.type = (region + job.cycle) % 3;
+                        g_ItemNotice = job.type == 0 ? L"마을 의뢰 수락 · 마물 3마리 처치 후 보고하세요" :
+                            (job.type == 1 ? L"마을 의뢰 수락 · 채집 2회와 마물 2마리 처치 후 보고하세요" :
+                                L"마을 의뢰 수락 · 채집 2회와 수확 2회 후 보고하세요");
+                    }
+                    else if (job.state == 1)
+                    {
+                        const int harvests = g_HarvestedCropCount - job.harvestStart;
+                        const int monsters = g_MonstersDefeatedTotal - job.monsterStart;
+                        const int gathers = g_GatheredTotal - job.gatherStart;
+                        const int first = job.type == 0 ? monsters : gathers;
+                        const int second = job.type == 2 ? harvests : monsters;
+                        const int firstNeeded = job.type == 0 ? 3 : 2;
+                        const int secondNeeded = job.type == 0 ? 0 : 2;
+                        if (first >= firstNeeded && second >= secondNeeded)
+                        {
+                            job.state = 2;
+                            job.cooldown = 90.0f;
+                            ++job.cycle;
+                            AddExperience(90 + region * 15);
+                            g_HealingHerbCount += 2;
+                            ++g_OrganicMaterials;
+                            PublishRegionNews(region, std::wstring(kRegionNames[region]) + L" 주민들이 함께 작물을 거두고 주변 길을 지켰습니다.");
+                            g_ItemNotice = L"마을 의뢰 완료 · 경험치와 회복 약초 2개, 유기물 획득";
+                        }
+                        else
+                        {
+                            g_ItemNotice = std::wstring(L"마을 의뢰 · ") + (job.type == 0 ? L"마물 " : L"채집 ") +
+                                std::to_wstring(first < firstNeeded ? first : firstNeeded) + L"/" + std::to_wstring(firstNeeded);
+                            if (secondNeeded) g_ItemNotice += std::wstring(L" · ") + (job.type == 2 ? L"수확 " : L"마물 ") +
+                                std::to_wstring(second < 2 ? second : 2) + L"/2";
+                        }
+                    }
+                    else g_ItemNotice = L"주민들이 다음 의뢰를 준비하고 있습니다 · 잠시 후 다시 찾아오세요";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            for (int index = 0; index < 3; ++index)
+            {
+                const WorldPoint point = GatherPosition(region, index);
+                if (Distance(g_PlayerX, g_PlayerY, point.x, point.y) >= 70.0f) continue;
+                if (g_GatherCooldown[region][index] > 0.0f) g_ItemNotice = L"채집지가 다시 자라고 있습니다";
+                else
+                {
+                    g_GatherCooldown[region][index] = 75.0f;
+                    ++g_GatheredTotal;
+                    const int amount = g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionFox ? 2 : 1;
+                    if (index == 1) { g_OrganicMaterials += amount; g_ItemNotice = amount == 2 ? L"여우가 재료를 찾았습니다 · 유기물 +2" : L"야생 재료 채집 · 유기물 +1"; }
+                    else { g_HealingHerbCount += amount; g_ItemNotice = amount == 2 ? L"여우가 약초를 찾았습니다 · 회복 약초 +2" : L"야생 약초 채집 · 회복 약초 +1 · H 사용"; }
+                    AddExperience(18 + region * 4);
+                    if (region == 3 && g_CompanionQuestState[CompanionFox] == 1 && !(g_FoxGatherMask & (1 << index)))
+                    {
+                        g_FoxGatherMask |= 1 << index;
+                        AdvanceCompanionQuest(CompanionFox);
+                    }
+                }
+                g_ItemNoticeTimer = 3.0f;
+                return true;
+            }
+        }
+        return false;
     }
 
     bool TryInteractWithTown()
@@ -955,10 +1360,50 @@ namespace
         for (int region = 0; region < kRegionCount; ++region)
         {
             if (!IsRegionUnlocked(region)) continue;
+            const WorldPoint garden = VillageGardenPosition(region);
+            if (Distance(g_PlayerX, g_PlayerY, garden.x, garden.y) < 95.0f)
+            {
+                if (g_VillageGardenRestored[region])
+                    g_ItemNotice = L"주민들이 함께 가꾸는 정원입니다 · 새싹이 자라고 있습니다";
+                else if (g_HarvestMaterials < 2 || g_OrganicMaterials < 2)
+                    g_ItemNotice = L"공동 정원 복구 · 수확물 2개와 마물 유기물 2개가 필요합니다";
+                else
+                {
+                    g_HarvestMaterials -= 2;
+                    g_OrganicMaterials -= 2;
+                    g_VillageGardenRestored[region] = true;
+                    g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 10.0f);
+                    ++g_HealingHerbCount;
+                    AddExperience(35);
+                    PublishRegionNews(region, std::wstring(kRegionNames[region]) + L" 주민들이 공동 정원을 되살렸습니다.");
+                    g_ItemNotice = L"공동 정원 복구 · 토양 회복 · 약초와 경험치 획득";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
             const WorldPoint board = MapScreenToWorld(region * kRegionTravelDistance, 260.0f);
             if (Distance(g_PlayerX, g_PlayerY, board.x, board.y) > kInteractionRange + 12.0f) continue;
             if (region < 3) {
                 g_ItemNotice = g_RegionLetter[region].empty() ? (std::wstring(kRegionNames[region]) + L" 마을 게시판 · 주민에게 소식을 전하고 편지를 남길 수 있습니다") : g_RegionLetter[region];
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if (region == 3 && g_QuestStep >= 14 && g_QuestStep < 16)
+            {
+                g_ItemNotice = L"고원 주민: 무너진 관개 시설을 살리고 계단밭의 두 작물을 길러 주세요";
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if (region == 4 && g_QuestStep >= 17 && g_QuestStep < 21)
+            {
+                g_ItemNotice = L"도시 기록관: 왕국의 물길 기록과 유적밭을 조사해 주세요";
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if ((region == 5 && g_QuestStep >= 22 && g_QuestStep < 25) ||
+                (region == 6 && g_QuestStep >= 26 && g_QuestStep < 29))
+            {
+                g_ItemNotice = L"마을 주민: 뿌리와 물길을 살리는 일이 먼저입니다. 목표를 따라가 주세요";
                 g_ItemNoticeTimer = 5.0f;
                 return true;
             }
@@ -997,6 +1442,65 @@ namespace
                 g_ItemNoticeTimer = 4.5f;
                 return true;
             }
+            if (destination == 3 && !IsRegionUnlocked(3))
+            {
+                if (g_QuestStep != 13 || g_PlayerLevel < 20)
+                {
+                    g_ItemNotice = g_QuestStep < 13 ? L"산악 고원 길목 · 범람원 수위 조절과 두 작물 수확이 필요합니다" :
+                        L"산악 고원 길목 · 레벨 20을 달성해 주세요";
+                }
+                else
+                {
+                    g_AdditionalRegionUnlocked[0] = true;
+                    g_QuestStep = 14;
+                    PublishRegionNews(3, L"범람원에서 산악 고원으로 가는 길이 열렸습니다.");
+                    g_ItemNotice = L"산악 고원 길목 개방 · 관개 시설을 조사하세요";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if (destination == 4 && !IsRegionUnlocked(4))
+            {
+                if (g_QuestStep < 16 || g_PlayerLevel < 30)
+                    g_ItemNotice = g_QuestStep < 16 ? L"관개도시 길목 · 산악 고원 관개 시설과 계단밭을 먼저 복구하세요" : L"관개도시 길목 · 레벨 30이 필요합니다";
+                else
+                {
+                    g_AdditionalRegionUnlocked[1] = true;
+                    g_QuestStep = 17;
+                    PublishRegionNews(4, L"고원의 물길을 따라 고대 관개도시로 가는 길이 열렸습니다.");
+                    g_ItemNotice = L"고대 관개도시 개방 · 왕국의 물길 기록을 조사하세요";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if (destination == 5 && !IsRegionUnlocked(5))
+            {
+                if (g_QuestStep < 21 || g_PlayerLevel < 40)
+                    g_ItemNotice = g_QuestStep < 21 ? L"상흔지 길목 · 관개도시 장치를 먼저 복구하세요" : L"상흔지 길목 · 레벨 40이 필요합니다";
+                else
+                {
+                    g_AdditionalRegionUnlocked[2] = true;
+                    g_QuestStep = 22;
+                    PublishRegionNews(5, L"고대 관개도시에서 뿌리 상흔지로 가는 길이 열렸습니다.");
+                    g_ItemNotice = L"뿌리 상흔지 개방 · 오염된 뿌리를 조사하세요";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            if (destination == 6 && !IsRegionUnlocked(6))
+            {
+                if (g_QuestStep < 25 || g_PlayerLevel < 50)
+                    g_ItemNotice = g_QuestStep < 25 ? L"생명수 근원 길목 · 상흔지 뿌리 오염을 먼저 정화하세요" : L"생명수 근원 길목 · 레벨 50이 필요합니다";
+                else
+                {
+                    g_AdditionalRegionUnlocked[3] = true;
+                    g_QuestStep = 26;
+                    PublishRegionNews(6, L"상흔지를 지나 생명수 근원으로 가는 길이 열렸습니다.");
+                    g_ItemNotice = L"생명수 근원 개방 · 장치를 조사하세요";
+                }
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
             const bool previousReady = destination == 1 ? g_WaterFlowing : (destination == 2 ? g_MistSeedsUnlocked : (destination == 3 ? g_FloodplainWaterBalanced : g_RegionRestored[destination - 1]));
             if (!previousReady)
             {
@@ -1025,13 +1529,34 @@ namespace
         {
             TownResident& resident = g_TownResidents[i];
             if (!IsRegionUnlocked(resident.region) || i == 0 || i == 10 || i == 20) continue;
-            const float townScale = resident.region == 0 ? 1.0f : 1.8f;
-            float offsetX = kHouseOffsets[resident.homeSlot][0] * townScale;
-            float offsetY = kHouseOffsets[resident.homeSlot][1] * townScale;
-            const WorldPoint home = MapScreenToWorld(resident.region * kRegionTravelDistance + offsetX, offsetY);
-            if (Distance(g_PlayerX, g_PlayerY, home.x, home.y) >= kInteractionRange) continue;
+            const WorldPoint position = ResidentPosition(i);
+            if (Distance(g_PlayerX, g_PlayerY, position.x, position.y) >= kInteractionRange) continue;
             const std::wstring name = kResidentNames[i / 10][i % 10];
-            if (resident.heardRegion >= 0)
+            if (!g_ResidentIntroduced[i])
+            {
+                g_ResidentIntroduced[i] = true;
+                AddExperience(8);
+                if (resident.personality == 0)
+                {
+                    ++g_HarvestMaterials;
+                    g_ItemNotice = name + L": 함께 밭을 돌봐요 · 수확물 +1 · 경험치 +8";
+                }
+                else if (resident.personality == 1)
+                {
+                    ++g_OrganicMaterials;
+                    g_ItemNotice = name + L": 수리하고 남은 재료예요 · 유기물 +1 · 경험치 +8";
+                }
+                else if (resident.personality == 2)
+                {
+                    ++g_HealingHerbCount;
+                    g_ItemNotice = name + L": 길에서 쓸 약초를 드릴게요 · 회복 약초 +1 · 경험치 +8";
+                }
+                else if (resident.personality == 3)
+                    g_ItemNotice = name + L": 상점에서 수확물을 약초로 바꿔 드려요 · 경험치 +8";
+                else
+                    g_ItemNotice = name + L": 마을 바깥의 채집지를 살펴보세요 · 경험치 +8";
+            }
+            else if (resident.heardRegion >= 0)
             {
                 const int source = resident.heardRegion;
                 g_ItemNotice = name + L": " + (g_RegionLetter[source].empty() ? (std::wstring(kRegionNames[source]) + L"에서 온 소식입니다.") : g_RegionLetter[source]);
@@ -1104,8 +1629,51 @@ namespace
             lungeProgress = 1.0f - ClampUnit(g_MonsterAttackTimer / 0.34f);
         else if (g_MonsterAttackState == MonsterRecovering)
             lungeProgress = ClampUnit(g_MonsterAttackTimer / 0.42f);
-        *x = kMonster.x + g_MonsterChargeDirectionX * 250.0f * lungeProgress;
-        *y = kMonster.y + g_MonsterChargeDirectionY * 250.0f * lungeProgress;
+        const WorldPoint origin = g_QuestStep == 24 ? kScarBoss : (g_QuestStep == 19 ? kCityBoss : kMonster);
+        *x = origin.x + g_MonsterChargeDirectionX * 250.0f * lungeProgress;
+        *y = origin.y + g_MonsterChargeDirectionY * 250.0f * lungeProgress;
+    }
+
+    const wchar_t* GetObjectiveTarget(WorldPoint* target)
+    {
+        switch (g_QuestStep)
+        {
+        case 0: *target = kCompass; return L"뿌리나침반";
+        case 1: *target = kMole; return L"토토";
+        case 2: *target = kFarm; return L"잿바람 밭";
+        case 3: GetMonsterWorldPosition(&target->x, &target->y); return L"마물";
+        case 4: *target = g_PlayerLevel < 3 ? kFarm : kSluice; return g_PlayerLevel < 3 ? L"잿바람 밭" : L"수문";
+        case 5: *target = kFarm; return L"잿바람 밭";
+        case 6: *target = !g_SmallMonsters[4].active ? g_SmallMonsters[5].position : g_SmallMonsters[4].position;
+            return L"길목 수호 마물";
+        case 7: *target = kMistwoodGate; return L"안개숲 관문";
+        case 8: *target = kMistSpring; return L"안개샘";
+        case 9: *target = kMistwoodFarm; return L"안개숲 밭";
+        case 10: *target = g_PlayerLevel < 10 ? kMistwoodFarm : kMistwoodValve;
+            return g_PlayerLevel < 10 ? L"안개숲 밭" : L"물길 관문";
+        case 11: *target = kFloodplainValve; return L"수위 조절기";
+        case 12: *target = kFloodplainFarm; return L"범람원 논밭";
+        case 13: *target = g_PlayerLevel < 20 ? kFloodplainFarm : PointAtMapScreen(kRegionTravelDistance * 2.5f, 0.0f);
+            return g_PlayerLevel < 20 ? L"범람원 논밭" : L"산악 고원 길목";
+        case 14: *target = kHighlandChannel; return L"고원 관개 시설";
+        case 15: *target = kHighlandFarm; return L"고원 계단밭";
+        case 16: *target = g_PlayerLevel < 30 ? kHighlandFarm : PointAtMapScreen(kRegionTravelDistance * 3.5f, 0.0f);
+            return g_PlayerLevel < 30 ? L"고원 계단밭" : L"관개도시 길목";
+        case 17: *target = kCityRecords; return L"도시 기록";
+        case 18: *target = kCityFarm; return L"도시 유적밭";
+        case 19: GetMonsterWorldPosition(&target->x, &target->y); return L"물길의 파수자";
+        case 20: *target = kCityCore; return L"관개 핵심 장치";
+        case 21: *target = g_PlayerLevel < 40 ? kCityFarm : PointAtMapScreen(kRegionTravelDistance * 4.5f, 0.0f);
+            return g_PlayerLevel < 40 ? L"도시 유적밭" : L"뿌리 상흔지 길목";
+        case 22: *target = kScarRoot; return L"오염된 뿌리";
+        case 23: *target = kScarFarm; return L"상흔지 정화밭";
+        case 24: GetMonsterWorldPosition(&target->x, &target->y); return L"뿌리 오염체";
+        case 25: *target = g_PlayerLevel < 50 ? kScarFarm : PointAtMapScreen(kRegionTravelDistance * 5.5f, 0.0f);
+            return g_PlayerLevel < 50 ? L"상흔지 정화밭" : L"생명수 근원 길목";
+        case 26: case 28: case 29: *target = kSourceCore; return L"생명수 근원";
+        case 27: *target = kSourceFarm; return L"근원 밭";
+        default: return NULL;
+        }
     }
 
     void GetTotoWorldPosition(float* x, float* y);
@@ -1113,7 +1681,8 @@ namespace
     bool IsEnemyAlive(int targetId)
     {
         if (targetId == kBossTarget)
-            return g_QuestStep == 3 && !g_MonsterDefeated;
+            return (g_QuestStep == 3 && !g_MonsterDefeated) || (g_QuestStep == 19 && !g_CityBossDefeated) ||
+                (g_QuestStep == 24 && !g_ScarBossDefeated);
         return targetId >= 0 && targetId < kSmallMonsterCount && g_SmallMonsters[targetId].active;
     }
 
@@ -1178,6 +1747,63 @@ namespace
         const float screenY = -g_FacingY * 46.0f - 26.0f;
         *x = g_PlayerX + (screenX + screenY) * kInvSqrtTwo;
         *y = g_PlayerY + (screenY - screenX) * kInvSqrtTwo;
+    }
+
+    void DrawCompanionModel(CompanionKind kind, float x, float y, bool moving, float yaw)
+    {
+        if (kind == CompanionMole)
+            g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", x, y + 12.0f, 27.0f,
+                g_SceneTime, NULL, 1.0f, 0.96f, 0.88f, 0.0f, 0.0f, true, yaw);
+        else if (kind == CompanionHawk)
+            g_Renderer->DrawModel("MOB_DUSKWING_HARRIER", x, y + 42.0f + std::sin(g_SceneTime * 3.0f) * 4.0f,
+                24.0f, g_SceneTime, "MOB_Fly", 1.0f, 0.94f, 0.83f, 0.0f, 0.0f, true, yaw);
+        else if (kind == CompanionBoar)
+            g_Renderer->DrawModel("MOB_ASHBACK_BOAR", x, y + 12.0f, 23.0f, g_SceneTime,
+                moving ? "MOB_Run" : "MOB_Idle", 1.0f, 0.94f, 0.86f, 0.0f, 0.0f, true, yaw);
+        else
+            g_Renderer->DrawModel("COMPANION_FOX", x, y + 12.0f, 24.0f, g_SceneTime,
+                moving ? (g_TotoAttackTimer > 0.0f ? "Fox_Run" : "Fox_Walk") : NULL,
+                1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true, yaw);
+    }
+
+    bool TryRecruitCompanion()
+    {
+        if (!g_MoleRescued) return false;
+        for (int i = 1; i < CompanionCount; ++i)
+        {
+            if (!IsRegionUnlocked(i) || g_CompanionRecruited[i] ||
+                Distance(g_PlayerX, g_PlayerY, kCompanionMeeting[i].x, kCompanionMeeting[i].y) >= 90.0f) continue;
+            if (g_CompanionQuestState[i] == 0)
+            {
+                g_CompanionQuestState[i] = 1;
+                g_ItemNotice = i == CompanionHawk ? L"솔의 부탁 · 안개숲의 둥지를 G로 조사하세요" :
+                    (i == CompanionBoar ? L"멧돼지의 부탁 · 범람원의 마물 2마리를 처치하세요" :
+                        L"여우의 부탁 · 고원의 서로 다른 채집지 2곳을 조사하세요");
+                g_ItemNoticeTimer = 7.0f;
+                return true;
+            }
+            if (g_CompanionQuestState[i] == 1)
+            {
+                g_ItemNotice = i == CompanionHawk ? L"솔이 둥지 소식을 기다립니다 · 화면의 방향 안내를 따라 조사하세요" :
+                    (i == CompanionBoar ? L"멧돼지가 범람원의 마물 처치를 기다립니다" : L"여우가 고원의 채집지 조사를 기다립니다");
+                g_ItemNoticeTimer = 5.0f;
+                return true;
+            }
+            g_CompanionRecruited[i] = true;
+            g_ActiveCompanion = static_cast<CompanionKind>(i);
+            g_TotoFollowing = true;
+            g_TotoAttackTimer = 0.0f;
+            g_TotoAttackTargetId = kNoEnemyTarget;
+            g_TotoAttackCooldown = 1.0f;
+            AddExperience(100 + i * 20);
+            g_ItemNotice = std::wstring(CompanionName(g_ActiveCompanion)) + L" 합류 · " +
+                (g_ActiveCompanion == CompanionHawk ? L"근처 적 표시와 공중 공격" :
+                (g_ActiveCompanion == CompanionBoar ? L"돌진 강화와 마물 유기물 보너스" : L"채집지 발견과 채집 보너스")) +
+                L" · V 동료 변경";
+            g_ItemNoticeTimer = 6.0f;
+            return true;
+        }
+        return false;
     }
 
     void DrawWorld()
@@ -1248,7 +1874,8 @@ namespace
             const WorldPoint center = RegionCenter(region);
             float terrainX, terrainY;
             WorldToScreen(center.x, center.y, &terrainX, &terrainY);
-            g_Renderer->DrawMaterialRect(terrainX, terrainY, 1810.0f, 1290.0f, region % 5, 33.0f, 24.0f);
+            const int terrainMaterial = region == 4 ? 3 : (region == 5 ? (g_RegionRestored[5] ? 2 : 3) : (region == 6 ? 2 : region % 5));
+            g_Renderer->DrawMaterialRect(terrainX, terrainY, 1810.0f, 1290.0f, terrainMaterial, 33.0f, 24.0f);
             g_Renderer->DrawMaterialRect(terrainX, terrainY - 410.0f, 1550.0f, 62.0f,
                 region % 5 == 0 ? 3 : 0, 31.0f, 2.0f);
         }
@@ -1282,7 +1909,29 @@ namespace
         DrawFarm();
         DrawSettlements();
         DrawResidents();
+        for (int i = 1; i < CompanionCount; ++i)
+        {
+            if (!g_MoleRescued || !IsRegionUnlocked(i) || g_CompanionRecruited[i]) continue;
+            float animalX, animalY;
+            WorldToScreen(kCompanionMeeting[i].x, kCompanionMeeting[i].y, &animalX, &animalY);
+            if (std::abs(animalX) > g_WindowWidth * 0.5f + 80.0f || std::abs(animalY) > g_WindowHeight * 0.5f + 80.0f) continue;
+            g_Renderer->DrawShadow(animalX, animalY - 8.0f, 28.0f, 10.0f, 0.5f);
+            DrawCompanionModel(static_cast<CompanionKind>(i), animalX, animalY, false, 0.0f);
+            g_Renderer->DrawHudText(std::wstring(CompanionName(static_cast<CompanionKind>(i))) +
+                (g_CompanionQuestState[i] == 0 ? L" · G 대화" : (g_CompanionQuestState[i] == 1 ? L" · 부탁 진행 중" : L" · G 보고")),
+                animalX + g_WindowWidth * 0.5f - 50.0f, g_WindowHeight * 0.5f - animalY - 88.0f, 130.0f);
+        }
 
+        if (g_CompanionQuestState[CompanionHawk] == 1)
+        {
+            float nx, ny;
+            WorldToScreen(kHawkNest.x, kHawkNest.y, &nx, &ny);
+            if (std::abs(nx) < g_WindowWidth * 0.5f + 60.0f && std::abs(ny) < g_WindowHeight * 0.5f + 60.0f)
+            {
+                g_Renderer->DrawModel("VILLAGE_PLANTER", nx, ny, 20.0f, g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                g_Renderer->DrawHudText(L"솔의 둥지 · G 조사", nx + g_WindowWidth * 0.5f - 50.0f, g_WindowHeight * 0.5f - ny - 50.0f, 130.0f);
+            }
+        }
         for (int i = 0; i < 12; ++i)
         {
             if (!g_WorldDrops[i].active) continue;
@@ -1303,6 +1952,9 @@ namespace
         {
             if (!g_SmallMonsters[i].active) continue;
             WorldToScreen(g_SmallMonsters[i].position.x, g_SmallMonsters[i].position.y, &sx, &sy);
+            if (g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionHawk &&
+                Distance(g_PlayerX, g_PlayerY, g_SmallMonsters[i].position.x, g_SmallMonsters[i].position.y) < 420.0f)
+                g_Renderer->DrawEllipse(sx, sy - 8.0f, 30.0f, 12.0f, 0.95f, 0.72f, 0.28f, 0.55f);
             g_Renderer->DrawShadow(sx, sy - 12.0f, 25.0f, 10.0f, 0.66f);
             if (g_SmallMonsterWindup[i] > 0.0f)
             {
@@ -1338,11 +1990,15 @@ namespace
                 sy + g_WindowHeight * 0.5f + 66.0f);
         }
 
-        if (!g_MonsterDefeated && g_CompassAwake && g_MoleRescued && g_SeedPlanted)
+        if ((g_QuestStep == 3 && !g_MonsterDefeated) || (g_QuestStep == 19 && !g_CityBossDefeated) ||
+            (g_QuestStep == 24 && !g_ScarBossDefeated))
         {
             float monsterX, monsterY;
             GetMonsterWorldPosition(&monsterX, &monsterY);
             WorldToScreen(monsterX, monsterY, &sx, &sy);
+            if (g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionHawk &&
+                Distance(g_PlayerX, g_PlayerY, monsterX, monsterY) < 420.0f)
+                g_Renderer->DrawEllipse(sx, sy - 12.0f, 58.0f, 21.0f, 0.95f, 0.72f, 0.28f, 0.55f);
 
             if (g_MonsterAttackState == MonsterTelegraph)
             {
@@ -1367,16 +2023,30 @@ namespace
             float bossFacing = ((g_PlayerX - monsterX) - (g_PlayerY - monsterY)) * kInvSqrtTwo < 0.0f ? -1.0f : 1.0f;
             if (g_MonsterAttackState == MonsterCharging)
                 bossFacing = (g_MonsterChargeDirectionX - g_MonsterChargeDirectionY) < 0.0f ? -1.0f : 1.0f;
-            g_Renderer->DrawModelAssembly("BOSS_GATEKEEPER_", sx, sy + 30.0f, 50.0f,
-                g_SceneTime * 2.2f, NULL,
-                (g_MonsterHealth < 3 || g_MonsterAttackState == MonsterCharging) ? 1.0f : 0.94f,
-                0.90f, 0.82f, 0.0f, -6.0f, true);
+            if (g_QuestStep == 24)
+                g_Renderer->DrawModel("BOSS_ROOT_CORRUPTOR", sx, sy, 30.0f, g_SceneTime,
+                    NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+            else if (g_QuestStep == 19)
+                g_Renderer->DrawModel("BOSS_IRRIGATION_SENTINEL", sx, sy, 30.0f, g_SceneTime,
+                    NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+            else
+                g_Renderer->DrawModelAssembly("BOSS_GATEKEEPER_", sx, sy + 30.0f, 50.0f,
+                    g_SceneTime * 2.2f, NULL,
+                    (g_MonsterHealth < 3 || g_MonsterAttackState == MonsterCharging) ? 1.0f : 0.94f,
+                    0.90f, 0.82f, 0.0f, -6.0f, true);
             if (g_MonsterHitTimer > 0.0f)
                 g_Renderer->AddPointLight(sx, sy + 38.0f, 125.0f, 1.0f, 0.54f, 0.20f, g_MonsterHitTimer * 2.6f);
-            g_Renderer->DrawSolidRectSized(sx, sy + 96.0f, 31.0f, 4.0f, 0.20f, 0.08f, 0.06f, 0.92f);
-            const float monsterHealthRatio = ClampUnit(g_MonsterHealth / 3.0f);
-            g_Renderer->DrawSolidRectSized(sx - 31.0f + 62.0f * monsterHealthRatio, sy + 96.0f,
+            const float healthBarY = sy + (g_QuestStep == 19 || g_QuestStep == 24 ? 132.0f : 96.0f);
+            g_Renderer->DrawSolidRectSized(sx, healthBarY, 31.0f, 4.0f, 0.20f, 0.08f, 0.06f, 0.92f);
+            const float monsterHealthRatio = ClampUnit(g_MonsterHealth / (g_QuestStep == 24 ? 16.0f : (g_QuestStep == 19 ? 12.0f : 3.0f)));
+            g_Renderer->DrawSolidRectSized(sx - 31.0f + 62.0f * monsterHealthRatio, healthBarY,
                 62.0f * monsterHealthRatio, 3.0f, 0.76f, 0.23f, 0.10f, 0.95f);
+            if (g_QuestStep == 19)
+                g_Renderer->DrawHudText(L"물길의 파수자", sx + g_WindowWidth * 0.5f - 45.0f,
+                    g_WindowHeight * 0.5f - sy - 160.0f, 110.0f);
+            else if (g_QuestStep == 24)
+                g_Renderer->DrawHudText(L"뿌리 오염체", sx + g_WindowWidth * 0.5f - 45.0f,
+                    g_WindowHeight * 0.5f - sy - 160.0f, 110.0f);
         }
 
         if (g_MonsterImpactTimer > 0.0f)
@@ -1456,6 +2126,71 @@ namespace
                 g_Renderer->AddPointLight(sx, sy + 7.0f, 180.0f, 0.25f, 0.78f, 0.75f, 0.32f);
             g_Renderer->DrawHudText(L"범람원 수위 조절기", sx + g_WindowWidth * 0.5f - 58.0f,
                 g_WindowHeight * 0.5f - sy - 65.0f, 132.0f);
+        }
+
+        if (IsRegionUnlocked(3))
+        {
+            WorldToScreen(kHighlandChannel.x, kHighlandChannel.y, &sx, &sy);
+            if (std::abs(sx) < g_WindowWidth * 0.5f + 120.0f && std::abs(sy) < g_WindowHeight * 0.5f + 120.0f)
+            {
+                g_Renderer->DrawShadow(sx, sy - 12.0f, 65.0f, 23.0f, 0.6f);
+                g_Renderer->DrawModelAssembly("SITE_SLUICE_", sx, sy + 16.0f, 32.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                if (g_HighlandSeedsUnlocked)
+                    g_Renderer->AddPointLight(sx, sy + 20.0f, 160.0f, 0.30f, 0.75f, 0.80f, 0.35f);
+                g_Renderer->DrawHudText(g_HighlandSeedsUnlocked ? L"고원 관개 시설 · 복구" : L"고원 관개 시설 · G 조사",
+                    sx + g_WindowWidth * 0.5f - 70.0f, g_WindowHeight * 0.5f - sy - 78.0f, 160.0f);
+            }
+        }
+
+        if (IsRegionUnlocked(4))
+        {
+            WorldToScreen(kCityRecords.x, kCityRecords.y, &sx, &sy);
+            if (std::abs(sx) < g_WindowWidth * 0.5f + 100.0f && std::abs(sy) < g_WindowHeight * 0.5f + 100.0f)
+            {
+                g_Renderer->DrawShadow(sx, sy - 8.0f, 48.0f, 18.0f, 0.55f);
+                g_Renderer->DrawModelAssembly("PROP_VILLAGE_QUEST", sx, sy + 3.0f, 24.0f,
+                    g_SceneTime, NULL, 1.0f, 1.0f, 1.0f, 7.25f, 0.0f, true);
+                g_Renderer->DrawHudText(L"왕국의 물길 기록 · G 조사", sx + g_WindowWidth * 0.5f - 70.0f,
+                    g_WindowHeight * 0.5f - sy - 65.0f, 170.0f);
+            }
+            WorldToScreen(kCityCore.x, kCityCore.y, &sx, &sy);
+            if (std::abs(sx) < g_WindowWidth * 0.5f + 130.0f && std::abs(sy) < g_WindowHeight * 0.5f + 130.0f)
+            {
+                g_Renderer->DrawShadow(sx, sy - 16.0f, 60.0f, 22.0f, 0.62f);
+                g_Renderer->DrawModelAssembly("SITE_SLUICE_", sx, sy + 16.0f, 32.0f,
+                    g_SceneTime, NULL, 0.84f, 0.94f, 0.92f, 0.0f, 0.0f, true);
+                if (g_RegionRestored[4])
+                    g_Renderer->AddPointLight(sx, sy + 20.0f, 180.0f, 0.28f, 0.80f, 0.82f, 0.42f);
+                g_Renderer->DrawHudText(g_RegionRestored[4] ? L"관개 핵심 장치 · 복구" : L"관개 핵심 장치",
+                    sx + g_WindowWidth * 0.5f - 65.0f, g_WindowHeight * 0.5f - sy - 80.0f, 150.0f);
+            }
+        }
+
+        if (IsRegionUnlocked(5))
+        {
+            WorldToScreen(kScarRoot.x, kScarRoot.y, &sx, &sy);
+            if (std::abs(sx) < g_WindowWidth * 0.5f + 130.0f && std::abs(sy) < g_WindowHeight * 0.5f + 130.0f)
+            {
+                g_Renderer->DrawShadow(sx, sy - 12.0f, 65.0f, 23.0f, 0.6f);
+                g_Renderer->DrawModel("NATURE_ROOT_VINE_ANCIENT", sx, sy, 35.0f,
+                    g_SceneTime, NULL, g_RegionRestored[5] ? 0.7f : 0.8f, g_RegionRestored[5] ? 1.0f : 0.6f, 0.7f, 0.0f, 0.0f, true);
+                g_Renderer->DrawHudText(g_RegionRestored[5] ? L"상흔의 뿌리 · 정화" : L"오염된 뿌리 · G 조사",
+                    sx + g_WindowWidth * 0.5f - 65.0f, g_WindowHeight * 0.5f - sy - 85.0f, 150.0f);
+            }
+        }
+        if (IsRegionUnlocked(6))
+        {
+            WorldToScreen(kSourceCore.x, kSourceCore.y, &sx, &sy);
+            if (std::abs(sx) < g_WindowWidth * 0.5f + 140.0f && std::abs(sy) < g_WindowHeight * 0.5f + 140.0f)
+            {
+                g_Renderer->DrawShadow(sx, sy - 14.0f, 80.0f, 28.0f, 0.55f);
+                g_Renderer->DrawModel("LIFEWELL_CORE", sx, sy, 35.0f, g_SceneTime,
+                    NULL, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, true);
+                g_Renderer->AddPointLight(sx, sy + 42.0f, 220.0f, 0.36f, 0.83f, 0.72f, g_EndingChoice == 1 ? 0.72f : 0.42f);
+                g_Renderer->DrawHudText(L"생명수 근원 · G 조사", sx + g_WindowWidth * 0.5f - 65.0f,
+                    g_WindowHeight * 0.5f - sy - 145.0f, 150.0f);
+            }
         }
 
         for (int region = 3; region < kRegionCount; ++region)
@@ -1562,12 +2297,11 @@ namespace
                 totoWorldY = g_TotoAttackStart.y + (g_TotoAttackTarget.y - g_TotoAttackStart.y) * burrowProgress;
                 WorldToScreen(totoWorldX, totoWorldY, &totoSX, &totoSY);
                 const float dustPulse = std::sin(progress * 3.14159265f);
-                g_Renderer->DrawCombatEffect(1, totoSX, totoSY - 8.0f,
+                g_Renderer->DrawCombatEffect(g_ActiveCompanion == CompanionHawk ? 0 : 1, totoSX, totoSY - 8.0f,
                     72.0f, 54.0f, 0.0f, dustPulse);
-                if (progress > 0.72f)
-                    g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", totoSX, totoSY + 12.0f, 27.0f,
-                        g_SceneTime, NULL, 1.0f, 0.96f, 0.88f, 0.0f, 0.0f, true,
-                        g_TotoFacingYaw);
+                if (g_ActiveCompanion != CompanionMole || progress > 0.72f)
+                    DrawCompanionModel(g_ActiveCompanion, totoSX,
+                        totoSY - (g_ActiveCompanion == CompanionHawk ? dustPulse * 22.0f : 0.0f), true, g_TotoFacingYaw);
             }
             else
             {
@@ -1579,10 +2313,8 @@ namespace
                 }
                 WorldToScreen(totoWorldX, totoWorldY, &totoSX, &totoSY);
                 g_Renderer->DrawShadow(totoSX, totoSY - 18.0f, 38.0f, 15.0f, 0.73f);
-                g_Renderer->DrawModelAssembly("NPC_TOTO_MOLE_", totoSX, totoSY + 12.0f, 27.0f,
-                    g_TotoFollowing && g_IsMoving ? g_WalkTime : g_SceneTime,
-                    NULL, 1.0f, 0.96f, 0.88f, 0.0f, 0.0f, true,
-                    g_TotoFacingYaw);
+                DrawCompanionModel(g_ActiveCompanion, totoSX, totoSY,
+                    g_TotoFollowing && g_IsMoving, g_TotoFacingYaw);
             }
             if (g_TotoImpactTimer > 0.0f)
             {
@@ -1591,8 +2323,26 @@ namespace
                 const float fade = ClampUnit(g_TotoImpactTimer / 0.22f);
                 g_Renderer->DrawCombatEffect(1, impactX, impactY - 8.0f, 82.0f, 58.0f, 0.0f, fade);
             }
-            g_Renderer->DrawTextBitmap(L"토토", totoSX + g_WindowWidth * 0.5f - 18.0f,
+            g_Renderer->DrawTextBitmap(CompanionName(g_ActiveCompanion), totoSX + g_WindowWidth * 0.5f - 18.0f,
                 totoSY + g_WindowHeight * 0.5f + 64.0f);
+        }
+        WorldPoint objective = {};
+        const wchar_t* objectiveName = GetObjectiveTarget(&objective);
+        if (objectiveName && Distance(g_PlayerX, g_PlayerY, objective.x, objective.y) > 120.0f)
+        {
+            float ox, oy;
+            WorldToScreen(objective.x, objective.y, &ox, &oy);
+            if (std::abs(ox) < g_WindowWidth * 0.5f - 65.0f &&
+                oy > -g_WindowHeight * 0.5f + 35.0f && oy < g_WindowHeight * 0.5f - 90.0f)
+            {
+                const float pulse = 0.5f + 0.5f * std::sin(g_SceneTime * 3.0f);
+                g_Renderer->DrawEllipse(ox, oy - 8.0f, 22.0f + pulse * 3.0f, 8.0f,
+                    0.72f, 0.53f, 0.20f, 0.42f);
+                g_Renderer->DrawEllipse(ox, oy + 65.0f, 9.0f, 9.0f, 0.19f, 0.13f, 0.07f, 1.0f);
+                g_Renderer->DrawEllipse(ox, oy + 65.0f, 6.0f, 6.0f, 0.94f, 0.74f, 0.33f, 1.0f);
+                g_Renderer->DrawHudText(objectiveName, ox + g_WindowWidth * 0.5f - 45.0f,
+                    g_WindowHeight * 0.5f - oy - 94.0f, 100.0f);
+            }
         }
     }
 
@@ -1641,7 +2391,42 @@ namespace
             objective << L"범람원 논밭에서 작물 수확 · 갈대벼/물잠자리풀 " << harvested << L" / 2";
             return objective.str();
         }
-        case 13: return L"범람원 수위 조절과 첫 수확을 마쳤습니다 · 탐험 준비를 계속하세요";
+        case 13: return g_PlayerLevel < 20 ? L"범람원 복구 완료 · 농사와 전투로 레벨 20 달성" : L"[G] 산악 고원 길목 조사";
+        case 14: return L"산악 고원 · [G] 무너진 관개 시설 조사";
+        case 15:
+        {
+            const int harvested = (g_HighlandHarvested[0] ? 1 : 0) + (g_HighlandHarvested[1] ? 1 : 0);
+            std::wstringstream objective;
+            objective << L"고원 계단밭 · 돌감자와 바람보리 수확 " << harvested << L" / 2";
+            return objective.str();
+        }
+        case 16: return g_PlayerLevel < 30 ? L"고원 복구 완료 · 농사와 전투로 레벨 30 달성" : L"[G] 고대 관개도시 길목 조사";
+        case 17: return L"[G] 관개도시의 오래된 물길 기록 조사";
+        case 18:
+        {
+            const int count = (g_CityHarvested[0] ? 1 : 0) + (g_CityHarvested[1] ? 1 : 0);
+            std::wstringstream objective;
+            objective << L"유적밭 · 호박뿌리와 기억씨앗 수확 " << count << L" / 2";
+            return objective.str();
+        }
+        case 19: return L"[Space] 물길의 파수자 격파 · 돌진 경고를 피하세요";
+        case 20: return L"[G] 관개 핵심 장치를 조사해 도시의 물길 복구";
+        case 21: return g_PlayerLevel < 40 ? L"관개도시 복구 완료 · 레벨 40 달성" : L"[G] 뿌리 상흔지 길목 조사";
+        case 22: return L"[G] 상흔지의 오염된 뿌리를 조사하세요";
+        case 23:
+        {
+            const int count = (g_ScarHarvested[0] ? 1 : 0) + (g_ScarHarvested[1] ? 1 : 0);
+            std::wstringstream objective;
+            objective << L"상흔지 정화밭 · 정화무와 잿빛덩굴 수확 " << count << L" / 2";
+            return objective.str();
+        }
+        case 24: return L"[Space] 뿌리 오염체를 처치하고 정화하세요";
+        case 25: return g_PlayerLevel < 50 ? L"상흔지 정화 완료 · 레벨 50 달성" : L"[G] 생명수 근원 길목 조사";
+        case 26: return L"[G] 생명수 근원을 조사하세요";
+        case 27: return L"근원 밭에서 근원 씨앗을 심고 수확하세요";
+        case 28: return L"[G] 생명수 장치로 돌아가 선택을 준비하세요";
+        case 29: return L"생명력의 흐름 선택 · [1] 집중 · [2] 나눔";
+        case 30: return g_EndingChoice == 1 ? L"결말 · 생명력이 근원에 집중되었습니다" : L"결말 · 생명력이 여러 지역에 나누어졌습니다";
         default: return L"범람원 정착지와 물길을 살펴보세요";
         }
     }
@@ -1737,90 +2522,242 @@ namespace
 
     std::wstring ControlHint()
     {
-        return L"WASD 이동 · Space 공격 · G 조사";
+        return L"WASD / 방향키 이동 · G 조사 · F 심기/수확 · Space 공격";
+    }
+
+    std::wstring ObjectiveDirection()
+    {
+        WorldPoint target = {};
+        const wchar_t* name = GetObjectiveTarget(&target);
+        if (!name) return L"";
+        float x, y;
+        WorldToScreen(target.x, target.y, &x, &y);
+        if (std::abs(x) < 100.0f && std::abs(y) < 85.0f) return std::wstring(L"목표 · ") + name + L" · 주변을 살펴보세요";
+        const wchar_t* direction = std::abs(x) > std::abs(y) * 1.8f ? (x < 0 ? L"왼쪽" : L"오른쪽") :
+            (std::abs(y) > std::abs(x) * 1.8f ? (y > 0 ? L"위쪽" : L"아래쪽") :
+                (y > 0 ? (x < 0 ? L"왼쪽 위" : L"오른쪽 위") : (x < 0 ? L"왼쪽 아래" : L"오른쪽 아래")));
+        return std::wstring(L"목표 방향 · ") + direction + L" · " + name;
+    }
+
+    void DrawOffscreenObjective(float panelWidth, float panelHeight)
+    {
+        WorldPoint target = {};
+        const wchar_t* name = GetObjectiveTarget(&target);
+        if (!name) return;
+        float x, y;
+        WorldToScreen(target.x, target.y, &x, &y);
+        const float halfWidth = g_WindowWidth * 0.5f;
+        const float halfHeight = g_WindowHeight * 0.5f;
+        if (std::abs(x) < halfWidth - 65.0f && y > -halfHeight + 35.0f && y < halfHeight - 90.0f) return;
+
+        // Intersect the direction from the player with a safe rectangle inside the viewport.
+        const float markerWidth = MinFloat(184.0f, static_cast<float>(g_WindowWidth) - 24.0f);
+        const float markerHeight = 54.0f;
+        const float safeX = MaxFloat(1.0f, halfWidth - markerWidth * 0.5f - 12.0f);
+        const float safeY = MaxFloat(1.0f, halfHeight - markerHeight * 0.5f - 12.0f);
+        const float scaleX = std::abs(x) > 0.001f ? safeX / std::abs(x) : 1.0e9f;
+        const float scaleY = std::abs(y) > 0.001f ? safeY / std::abs(y) : 1.0e9f;
+        const float scale = MinFloat(scaleX, scaleY);
+        float left = halfWidth + x * scale - markerWidth * 0.5f;
+        float top = halfHeight - y * scale - markerHeight * 0.5f;
+        // The left HUD panels occupy the top and bottom corners.
+        if (left < panelWidth + 12.0f && top < panelHeight + 10.0f)
+            top = panelHeight + 16.0f;
+        if (left < panelWidth + 12.0f && top + markerHeight > g_WindowHeight - 178.0f)
+            top = g_WindowHeight - 178.0f - markerHeight - 6.0f;
+        top = ClampFloat(top, 12.0f, static_cast<float>(g_WindowHeight) - markerHeight - 12.0f);
+        left = ClampFloat(left, 12.0f, static_cast<float>(g_WindowWidth) - markerWidth - 12.0f);
+
+        const wchar_t* direction = std::abs(x) > std::abs(y) * 1.8f ? (x < 0 ? L"← 왼쪽" : L"→ 오른쪽") :
+            (std::abs(y) > std::abs(x) * 1.8f ? (y > 0 ? L"↑ 위쪽" : L"↓ 아래쪽") :
+                (y > 0 ? (x < 0 ? L"↖ 왼쪽 위" : L"↗ 오른쪽 위") : (x < 0 ? L"↙ 왼쪽 아래" : L"↘ 오른쪽 아래")));
+        g_Renderer->DrawHudPanel(left, top, markerWidth, markerHeight);
+        g_Renderer->DrawHudWrappedText(std::wstring(direction) + L" · " + name,
+            left + 9.0f, top + 4.0f, markerWidth - 18.0f, 2);
     }
 
     void DrawHud()
     {
-        const float panelWidth = g_WindowWidth * 0.52f;
-        const float textMaxWidth = panelWidth - 56.0f;
-        g_Renderer->DrawHudPanel(12.0f, 10.0f, panelWidth, 132.0f);
-        g_Renderer->DrawHudPanel(12.0f, g_WindowHeight - 144.0f, panelWidth, 130.0f);
+        const float panelWidth = MinFloat(510.0f, static_cast<float>(g_WindowWidth) - 24.0f);
+        const float textMaxWidth = panelWidth - 32.0f;
+        const std::wstring residentObjective = ResidentQuestObjective();
+        const float panelHeight = residentObjective.empty() ? 168.0f : 192.0f;
+        g_Renderer->DrawHudPanel(12.0f, 10.0f, panelWidth, panelHeight);
+        g_Renderer->DrawHudPanel(12.0f, g_WindowHeight - 70.0f, panelWidth, 58.0f);
         const float playerMapX = ((g_PlayerX - kBackdropCenter.x) - (g_PlayerY - kBackdropCenter.y)) * kInvSqrtTwo;
         const int playerRegion = static_cast<int>(ClampFloat(std::round(playerMapX / kRegionTravelDistance), 0.0f, static_cast<float>(kRegionCount - 1)));
         const std::wstring regionTitle = std::wstring(L"생명의 경작자 · ") + kRegionNames[playerRegion];
-        g_Renderer->DrawHudText(regionTitle,
-            30.0f, 27.0f, textMaxWidth);
-        g_Renderer->DrawHudText(QuestObjective(), 30.0f, 51.0f, textMaxWidth);
-        if (g_WaterFlowing && ((g_QuestStep == 7 && !g_MistwoodEntered) || (g_MistwoodEntered && !g_FloodplainEntered)))
+        g_Renderer->DrawHudWrappedText(regionTitle, 28.0f, 15.0f, textMaxWidth - 76.0f, 1);
+        // Health pips and experience bar use the same screen coordinates as the HUD.
+        for (int i = 0; i < 5; ++i)
         {
-            float gateSX, gateSY;
-            const bool guidingToMistwood = !g_MistwoodEntered;
-            const WorldPoint targetGate = guidingToMistwood ? kMistwoodGate : kMistwoodValve;
-            WorldToScreen(targetGate.x, targetGate.y, &gateSX, &gateSY);
-            const float halfWidth = g_WindowWidth * 0.5f;
-            const float halfHeight = g_WindowHeight * 0.5f;
-            const bool outsideView = std::abs(gateSX) > halfWidth - 100.0f || std::abs(gateSY) > halfHeight - 70.0f;
-            if (outsideView)
-            {
-                float markerX = g_WindowWidth * 0.5f - 86.0f;
-                float markerY = g_WindowHeight * 0.5f - 19.0f;
-                const wchar_t* gateName = guidingToMistwood ? L"안개숲 관문" : L"범람원 가는 길";
-                std::wstring direction = std::wstring(L"[>] ") + gateName;
-                if (gateSY > halfHeight - 70.0f) { markerY = 154.0f; direction = std::wstring(L"[^] ") + gateName; }
-                else if (gateSY < -halfHeight + 70.0f) { markerY = g_WindowHeight - 186.0f; direction = std::wstring(L"[v] ") + gateName; }
-                else if (gateSX < 0.0f) { markerX = 24.0f; direction = std::wstring(L"[<] ") + gateName; }
-                else markerX = g_WindowWidth - 194.0f;
-                g_Renderer->DrawHudPanel(markerX, markerY, 170.0f, 38.0f);
-                g_Renderer->DrawHudText(direction, markerX + 10.0f, markerY + 9.0f, 150.0f);
-            }
+            const float px = 12.0f + panelWidth - 20.0f - (4 - i) * 12.0f - g_WindowWidth * 0.5f;
+            const float py = g_WindowHeight * 0.5f - 27.0f;
+            const bool filled = i < static_cast<int>(g_PlayerHealth);
+            g_Renderer->DrawSolidRectSized(px, py, 4.5f, 5.0f,
+                filled ? 0.78f : 0.25f, filled ? 0.30f : 0.19f, filled ? 0.20f : 0.14f, 1.0f);
         }
-        g_Renderer->DrawHudText(ControlHint(), 30.0f, g_WindowHeight - 140.0f, textMaxWidth);
-        std::wstring seedLine = L"F 심기/수확 · C 씨앗(" + std::wstring(SeedName(g_SelectedSeed)) + L") · H 회복 · Q 동행";
-        g_Renderer->DrawHudText(seedLine, 30.0f,
-            g_WindowHeight - 116.0f, textMaxWidth);
-        if (g_MoleRescued)
+        g_Renderer->DrawHudWrappedText(QuestObjective(), 28.0f, 39.0f, textMaxWidth, 2);
+        g_Renderer->DrawHudWrappedText(ControlHint(), 28.0f, g_WindowHeight - 68.0f, textMaxWidth, 1);
+        const std::wstring controls = L"C 씨앗 · H 회복 · B 퇴비 · R 제작 · Q 대기 · V 동료 · 1/2/3 명령";
+        g_Renderer->DrawHudWrappedText(controls, 28.0f, g_WindowHeight - 44.0f, textMaxWidth, 1);
+        if (g_ItemNoticeTimer > 0.0f && !g_ItemNotice.empty())
         {
-            const wchar_t* modeText = g_CompanionMode == CompanionAuto ? L"동료 명령: 자동 사냥" :
-                (g_CompanionMode == CompanionAssist ? L"동료 명령: 적 인식 시 지원" : L"동료 명령: 공격하지 않고 대기");
-            g_Renderer->DrawHudText(L"토토: 1 자동 · 2 교전 지원 · 3 공격 금지",
-                30.0f, g_WindowHeight - 92.0f, textMaxWidth);
-            g_Renderer->DrawHudText(g_ItemNoticeTimer > 0.0f ? g_ItemNotice : modeText,
-                30.0f, g_WindowHeight - 68.0f, textMaxWidth);
+            g_Renderer->DrawHudPanel(12.0f, g_WindowHeight - 138.0f, panelWidth, 62.0f);
+            g_Renderer->DrawHudWrappedText(g_ItemNotice, 28.0f, g_WindowHeight - 132.0f, textMaxWidth, 2);
         }
-        else if (g_ItemNoticeTimer > 0.0f)
-            g_Renderer->DrawHudText(g_ItemNotice, 30.0f, g_WindowHeight - 92.0f, textMaxWidth);
         std::wstringstream status;
         status << L"생명력 " << static_cast<int>(g_PlayerHealth) << L" / 5";
-        if (g_QuestStep == 3 && g_MonsterAttackState == MonsterTelegraph)
+        if ((g_QuestStep == 3 || g_QuestStep == 19 || g_QuestStep == 24) && g_MonsterAttackState == MonsterTelegraph)
             status << L" · 돌진! 옆으로 피하세요";
         else if (g_RespawnMessageTimer > 0.0f)
             status << L" · 야영지에서 회복";
-        status << (g_MoleRescued ? (g_TotoFollowing ? L" · 토토 동행" : L" · 토토 대기") : L" · 토토를 찾아보세요");
-        g_Renderer->DrawHudText(status.str(), 30.0f, 75.0f, textMaxWidth);
+        if (g_MoleRescued)
+        {
+            status << L" · " << CompanionName(g_ActiveCompanion) << (g_TotoFollowing ? L" 동행" : L" 대기");
+            status << (g_CompanionMode == CompanionAuto ? L" · 자동" : (g_CompanionMode == CompanionAssist ? L" · 지원" : L" · 공격 금지"));
+        }
+        else status << L" · 토토를 찾아보세요";
+        g_Renderer->DrawHudWrappedText(status.str(), 28.0f, 87.0f, textMaxWidth, 1);
         std::wstringstream progress;
         progress << L"레벨 " << g_PlayerLevel << L" · 경험치 " << g_Experience << L" / " << g_NextLevelExperience;
         progress << L" · 토양 " << static_cast<int>(g_SoilHealth) << L"%";
-        progress << L" · 경작 부적 " << g_FarmCharmCount << L" · 무기 파편 " << g_WeaponShardCount << L" · 약초 " << g_HealingHerbCount;
-        g_Renderer->DrawHudText(progress.str(), 30.0f, 99.0f, textMaxWidth);
-        const std::wstring residentObjective = ResidentQuestObjective();
+        g_Renderer->DrawHudWrappedText(progress.str(), 28.0f, 111.0f, textMaxWidth, 1);
+        const float barWidth = textMaxWidth;
+        const float barX = 28.0f + barWidth * 0.5f - g_WindowWidth * 0.5f;
+        const float barY = g_WindowHeight * 0.5f - 137.0f;
+        const float xpRatio = g_PlayerLevel >= 50 ? 1.0f : ClampUnit(static_cast<float>(g_Experience) / MaxFloat(1.0f, static_cast<float>(g_NextLevelExperience)));
+        g_Renderer->DrawSolidRectSized(barX, barY, barWidth * 0.5f, 1.5f, 0.25f, 0.20f, 0.14f, 1.0f);
+        if (xpRatio > 0.0f)
+            g_Renderer->DrawSolidRectSized(barX - barWidth * 0.5f + barWidth * xpRatio * 0.5f,
+                barY, barWidth * xpRatio * 0.5f, 1.5f, 0.38f, 0.71f, 0.56f, 1.0f);
+        g_Renderer->DrawHudWrappedText(ObjectiveDirection(), 28.0f, 143.0f, textMaxWidth, 1);
         if (!residentObjective.empty())
-            g_Renderer->DrawHudText(residentObjective, 30.0f, 123.0f, textMaxWidth);
+            g_Renderer->DrawHudWrappedText(residentObjective, 28.0f, 167.0f, textMaxWidth, 1);
+        if (IsInsideFarm(g_PlayerX, g_PlayerY))
+        {
+            std::wstringstream supplies;
+            supplies << L"수확물 " << g_HarvestMaterials << L" · 유기물 " << g_OrganicMaterials << L" · 회복 약초 " << g_HealingHerbCount;
+            g_Renderer->DrawHudPanel(12.0f, g_WindowHeight - 178.0f, panelWidth, 36.0f);
+            g_Renderer->DrawHudWrappedText(supplies.str(), 28.0f, g_WindowHeight - 174.0f, textMaxWidth, 1);
+        }
+        int activeAnimalQuest = 0;
+        for (int i = 1; i < CompanionCount; ++i)
+            if (!g_CompanionRecruited[i] && g_CompanionQuestState[i] > 0) { activeAnimalQuest = i; break; }
+        if (activeAnimalQuest && g_QuestStep != 29 && g_QuestStep != 30)
+        {
+            const int state = g_CompanionQuestState[activeAnimalQuest];
+            const WorldPoint target = state == 2 ? kCompanionMeeting[activeAnimalQuest] :
+                (activeAnimalQuest == CompanionHawk ? kHawkNest : kCompanionMeeting[activeAnimalQuest]);
+            float tx, ty;
+            WorldToScreen(target.x, target.y, &tx, &ty);
+            const wchar_t* direction = std::abs(tx) > std::abs(ty) ? (tx < 0 ? L"왼쪽" : L"오른쪽") : (ty > 0 ? L"위쪽" : L"아래쪽");
+            std::wstring detail;
+            if (state == 2) detail = std::wstring(L"돌아가 G 보고 · ") + direction;
+            else if (activeAnimalQuest == CompanionHawk) detail = std::wstring(L"둥지 조사 · ") + direction;
+            else detail = std::wstring(activeAnimalQuest == CompanionBoar ? L"범람원 마물 " : L"고원 채집지 ") +
+                std::to_wstring(g_CompanionQuestProgress[activeAnimalQuest]) + L"/2";
+            const float width = 205.0f;
+            const float left = g_WindowWidth - width - 12.0f;
+            const float top = panelHeight + 20.0f;
+            g_Renderer->DrawHudPanel(left, top, width, 56.0f);
+            g_Renderer->DrawHudWrappedText(std::wstring(CompanionName(static_cast<CompanionKind>(activeAnimalQuest))) + L"의 부탁", left + 9.0f, top + 3.0f, width - 18.0f, 1);
+            g_Renderer->DrawHudWrappedText(detail, left + 9.0f, top + 26.0f, width - 18.0f, 1);
+        }
+        int activeJobRegion = g_VillageJobs[playerRegion].state == 1 ? playerRegion : -1;
+        if (activeJobRegion < 0)
+            for (int region = 0; region < kRegionCount; ++region)
+                if (g_VillageJobs[region].state == 1) { activeJobRegion = region; break; }
+        if (activeJobRegion >= 0 && !activeAnimalQuest && g_QuestStep != 29 && g_QuestStep != 30)
+        {
+            const VillageJob& job = g_VillageJobs[activeJobRegion];
+            const int harvests = g_HarvestedCropCount - job.harvestStart;
+            const int monsters = g_MonstersDefeatedTotal - job.monsterStart;
+            const int gathers = g_GatheredTotal - job.gatherStart;
+            const int first = job.type == 0 ? monsters : gathers;
+            const int second = job.type == 2 ? harvests : monsters;
+            const int firstNeeded = job.type == 0 ? 3 : 2;
+            const int secondNeeded = job.type == 0 ? 0 : 2;
+            std::wstringstream detail;
+            detail << (job.type == 0 ? L"마물 " : L"채집 ") << (first < firstNeeded ? first : firstNeeded) << L"/" << firstNeeded;
+            if (secondNeeded) detail << L" · " << (job.type == 2 ? L"수확 " : L"마물 ") << (second < 2 ? second : 2) << L"/2";
+            if (first >= firstNeeded && second >= secondNeeded) detail << L" · G 보고";
+            const float width = 205.0f;
+            const float left = g_WindowWidth - width - 12.0f;
+            const float top = panelHeight + 20.0f;
+            g_Renderer->DrawHudPanel(left, top, width, 56.0f);
+            g_Renderer->DrawHudWrappedText(std::wstring(L"마을 의뢰 · ") + kRegionNames[activeJobRegion], left + 9.0f, top + 3.0f, width - 18.0f, 1);
+            g_Renderer->DrawHudWrappedText(detail.str(), left + 9.0f, top + 26.0f, width - 18.0f, 1);
+        }
+        if (g_QuestStep == 29 || g_QuestStep == 30)
+        {
+            const float storyWidth = MinFloat(380.0f, static_cast<float>(g_WindowWidth) - 24.0f);
+            const float left = g_WindowWidth - storyWidth - 12.0f;
+            const float top = 12.0f;
+            g_Renderer->DrawHudPanel(left, top, storyWidth, 132.0f);
+            if (g_QuestStep == 29)
+            {
+                g_Renderer->DrawHudWrappedText(L"생명수의 선택", left + 12.0f, top + 5.0f, storyWidth - 24.0f, 1);
+                g_Renderer->DrawHudWrappedText(L"[1] 근원에 집중 · 한곳을 강하게 회복", left + 12.0f, top + 29.0f, storyWidth - 24.0f, 2);
+                g_Renderer->DrawHudWrappedText(L"[2] 여러 지역에 나눔 · 마을과 정원 회복", left + 12.0f, top + 77.0f, storyWidth - 24.0f, 2);
+            }
+            else
+            {
+                g_Renderer->DrawHudWrappedText(g_EndingChoice == 1 ? L"결말 · 근원의 빛" : L"결말 · 이어진 뿌리",
+                    left + 12.0f, top + 5.0f, storyWidth - 24.0f, 1);
+                g_Renderer->DrawHudWrappedText(g_EndingChoice == 1 ?
+                    L"강한 생명력이 근원을 밝힙니다. 토토와 주민들은 다시 땅을 가꿀 방법을 찾습니다." :
+                    L"생명수가 마을마다 흐릅니다. 주민들과 토토가 돌본 정원에 새싹이 돌아옵니다.",
+                    left + 12.0f, top + 31.0f, storyWidth - 24.0f, 3);
+            }
+        }
+        DrawOffscreenObjective(panelWidth, panelHeight);
     }
 
     void Interact()
     {
+        if (TryRecruitCompanion()) return;
+        if (g_CompanionQuestState[CompanionHawk] == 1 && Distance(g_PlayerX, g_PlayerY, kHawkNest.x, kHawkNest.y) < 85.0f)
+        {
+            g_CompanionQuestState[CompanionHawk] = 2;
+            AddExperience(55);
+            g_ItemNotice = L"솔의 둥지 조사 완료 · 솔에게 돌아가 G로 알려주세요 · 경험치 +55";
+            g_ItemNoticeTimer = 6.0f;
+            return;
+        }
+        for (int region = 0; region < kRegionCount; ++region)
+        {
+            if (!IsRegionUnlocked(region)) continue;
+            for (int index = 0; index < 2; ++index)
+            {
+                const WorldPoint point = ExplorationPosition(region, index);
+                if (g_ExplorationDiscovered[region][index] || Distance(g_PlayerX, g_PlayerY, point.x, point.y) >= 65.0f) continue;
+                g_ExplorationDiscovered[region][index] = true;
+                const int reward = 60 + region * 15;
+                AddExperience(reward);
+                ++g_HealingHerbCount;
+                g_ItemNotice = std::wstring(L"여행자의 흔적 발견 · 경험치 +") + std::to_wstring(reward) + L" · 회복 약초 +1";
+                g_ItemNoticeTimer = 5.0f;
+                return;
+            }
+        }
         if (TryInteractWithResident()) return;
-        if (TryTalkWithVillager()) return;
+        if (TryInteractWithVillageActivity()) return;
         if (TryInteractWithTown()) return;
+        if (TryTalkWithVillager()) return;
         if (g_QuestStep == 0 && Distance(g_PlayerX, g_PlayerY, kCompass.x, kCompass.y) < kInteractionRange)
         {
             g_CompassAwake = true; g_QuestStep = 1;
+            g_ItemNotice = L"뿌리나침반이 깨어났습니다 · 토토의 흔적을 따라가세요";
+            g_ItemNoticeTimer = 4.0f;
         }
         else if (g_QuestStep == 1 && Distance(g_PlayerX, g_PlayerY, kMole.x, kMole.y) < kInteractionRange)
         {
             g_MoleRescued = true; g_TotoFollowing = true;
+            g_CompanionRecruited[CompanionMole] = true;
             g_TotoWorldX = kMole.x; g_TotoWorldY = kMole.y; g_QuestStep = 2;
+            g_ItemNotice = L"토토가 동행합니다 · 밭에서 [F]로 씨앗을 심으세요";
+            g_ItemNoticeTimer = 4.0f;
         }
         else if (g_QuestStep == 4 && Distance(g_PlayerX, g_PlayerY, kSluice.x, kSluice.y) < kInteractionRange + 30.0f)
         {
@@ -1912,13 +2849,84 @@ namespace
             g_ItemNotice = L"범람원의 수위가 안정됐습니다 · 배수로와 논밭에 물이 흐릅니다";
             g_ItemNoticeTimer = 5.0f;
         }
+        else if (g_QuestStep == 14 && IsRegionUnlocked(3) &&
+            Distance(g_PlayerX, g_PlayerY, kHighlandChannel.x, kHighlandChannel.y) < kInteractionRange + 30.0f)
+        {
+            g_HighlandSeedsUnlocked = true;
+            g_SelectedSeed = 5;
+            g_QuestStep = 15;
+            g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 10.0f);
+            AddExperience(80);
+            g_ItemNotice = L"고원 관개 시설 복구 · 돌감자와 바람보리 씨앗 해금";
+            g_ItemNoticeTimer = 5.0f;
+            PublishRegionNews(3, L"고원 관개 시설이 돌아가고 계단밭에 물이 흐릅니다.");
+        }
+        else if (g_QuestStep == 17 && IsRegionUnlocked(4) &&
+            Distance(g_PlayerX, g_PlayerY, kCityRecords.x, kCityRecords.y) < kInteractionRange)
+        {
+            g_CitySeedsUnlocked = true;
+            g_SelectedSeed = 7;
+            g_QuestStep = 18;
+            AddExperience(80);
+            g_ItemNotice = L"왕국 기록 발견 · 물길이 한곳으로 모이면서 뿌리가 약해졌다 · 씨앗 해금";
+            g_ItemNoticeTimer = 7.0f;
+        }
+        else if (g_QuestStep == 20 && g_CityBossDefeated &&
+            Distance(g_PlayerX, g_PlayerY, kCityCore.x, kCityCore.y) < kInteractionRange)
+        {
+            g_QuestStep = 21;
+            g_RegionRestored[4] = true;
+            g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 15.0f);
+            AddExperience(150);
+            PublishRegionNews(4, L"관개도시의 장치가 다시 가동되어 주변 마을로 물을 나눕니다.");
+            g_ItemNotice = L"관개도시 물길 복구 · 뿌리 단절의 기록을 확보했습니다";
+            g_ItemNoticeTimer = 6.0f;
+        }
+        else if (g_QuestStep == 22 && Distance(g_PlayerX, g_PlayerY, kScarRoot.x, kScarRoot.y) < kInteractionRange)
+        {
+            g_ScarSeedsUnlocked = true;
+            g_SelectedSeed = 9;
+            g_QuestStep = 23;
+            AddExperience(100);
+            g_ItemNotice = L"끊긴 뿌리에서 왕국 장치의 오염 발견 · 정화무와 잿빛덩굴 씨앗 확보";
+            g_ItemNoticeTimer = 7.0f;
+        }
+        else if (g_QuestStep == 26 && Distance(g_PlayerX, g_PlayerY, kSourceCore.x, kSourceCore.y) < kInteractionRange)
+        {
+            g_SourceSeedUnlocked = true;
+            g_SelectedSeed = 11;
+            g_QuestStep = 27;
+            g_ItemNotice = L"근원의 기록: 생명력을 한곳에 모으거나 여러 땅에 나눌 수 있다 · 근원 씨앗 확보";
+            g_ItemNoticeTimer = 8.0f;
+        }
+        else if (g_QuestStep == 28 && Distance(g_PlayerX, g_PlayerY, kSourceCore.x, kSourceCore.y) < kInteractionRange)
+        {
+            g_QuestStep = 29;
+            g_ItemNotice = L"[1] 근원에 생명력 집중 · [2] 여러 지역에 나누기";
+            g_ItemNoticeTimer = 12.0f;
+        }
+        else if (g_QuestStep == 29 && Distance(g_PlayerX, g_PlayerY, kSourceCore.x, kSourceCore.y) < kInteractionRange)
+        {
+            g_ItemNotice = L"[1] 근원에 생명력 집중 · [2] 여러 지역에 나누기";
+            g_ItemNoticeTimer = 8.0f;
+        }
+        else
+        {
+            g_ItemNotice = L"조사할 대상이 가까이에 없습니다 · HUD의 목표 방향을 따라가세요";
+            g_ItemNoticeTimer = 2.5f;
+        }
     }
 
     void PlantSeed()
     {
-        if (!IsInsideFarm(g_PlayerX, g_PlayerY)) return;
-        const WorldPoint candidates[] = { kFarm, kMistwoodFarm, kFloodplainFarm };
-        const int regionCount = g_FloodplainEntered ? 3 : (g_MistwoodEntered ? 2 : 1);
+        if (!IsInsideFarm(g_PlayerX, g_PlayerY))
+        {
+            g_ItemNotice = L"밭 위에서 [F]를 눌러 심거나 수확하세요";
+            g_ItemNoticeTimer = 2.5f;
+            return;
+        }
+        const WorldPoint candidates[] = { kFarm, kMistwoodFarm, kFloodplainFarm, kHighlandFarm, kCityFarm, kScarFarm, kSourceFarm };
+        const int regionCount = IsRegionUnlocked(6) ? 7 : (IsRegionUnlocked(5) ? 6 : (IsRegionUnlocked(4) ? 5 : (IsRegionUnlocked(3) ? 4 : (g_FloodplainEntered ? 3 : (g_MistwoodEntered ? 2 : 1)))));
         int farmRegion = 0;
         for (int i = 0; i < regionCount; ++i)
         {
@@ -1934,23 +2942,47 @@ namespace
         const int row = static_cast<int>(std::round(farmY / 52.0f)) + 1;
         if (row >= 0 && row < 3 && column >= 0 && column < 3)
         {
-            bool& planted = farmRegion == 2 ? g_FloodPlantedPlots[row][column] :
+            bool& planted = farmRegion >= 5 ? g_LatePlanted[farmRegion - 5][row][column] : farmRegion == 4 ? g_CityPlanted[row][column] : farmRegion == 3 ? g_HighlandPlanted[row][column] : farmRegion == 2 ? g_FloodPlantedPlots[row][column] :
                 (farmRegion == 1 ? g_MistPlantedPlots[row][column] : g_PlantedPlots[row][column]);
-            bool& tilled = farmRegion == 2 ? g_FloodTilledPlots[row][column] :
+            bool& tilled = farmRegion >= 5 ? g_LateTilled[farmRegion - 5][row][column] : farmRegion == 4 ? g_CityTilled[row][column] : farmRegion == 3 ? g_HighlandTilled[row][column] : farmRegion == 2 ? g_FloodTilledPlots[row][column] :
                 (farmRegion == 1 ? g_MistTilledPlots[row][column] : g_TilledPlots[row][column]);
-            float& growth = farmRegion == 2 ? g_FloodPlotGrowth[row][column] :
+            float& growth = farmRegion >= 5 ? g_LateGrowth[farmRegion - 5][row][column] : farmRegion == 4 ? g_CityGrowth[row][column] : farmRegion == 3 ? g_HighlandGrowth[row][column] : farmRegion == 2 ? g_FloodPlotGrowth[row][column] :
                 (farmRegion == 1 ? g_MistPlotGrowth[row][column] : g_PlotGrowth[row][column]);
-            int& cropType = farmRegion == 2 ? g_FloodPlotCropType[row][column] :
+            int& cropType = farmRegion >= 5 ? g_LateCrop[farmRegion - 5][row][column] : farmRegion == 4 ? g_CityCrop[row][column] : farmRegion == 3 ? g_HighlandCrop[row][column] : farmRegion == 2 ? g_FloodPlotCropType[row][column] :
                 (farmRegion == 1 ? g_MistPlotCropType[row][column] : g_PlotCropType[row][column]);
-            if (farmRegion == 1 && (g_SelectedSeed < 1 || g_SelectedSeed > 2))
+            if (!planted && farmRegion == 1 && (g_SelectedSeed < 1 || g_SelectedSeed > 2))
             {
                 g_ItemNotice = L"안개숲 밭에는 이끼약초 또는 뿌리콩을 심어 주세요 · C 씨앗 선택";
                 g_ItemNoticeTimer = 3.0f;
                 return;
             }
-            if (floodplainFarm && g_SelectedSeed < 3)
+            if (!planted && floodplainFarm && (g_SelectedSeed < 3 || g_SelectedSeed > 4))
             {
                 g_ItemNotice = L"범람원 논에는 갈대벼 또는 물잠자리풀을 심어 주세요 · C 씨앗 선택";
+                g_ItemNoticeTimer = 3.0f;
+                return;
+            }
+            if (!planted && farmRegion == 3 && (!g_HighlandSeedsUnlocked || g_SelectedSeed < 5 || g_SelectedSeed > 6))
+            {
+                g_ItemNotice = g_HighlandSeedsUnlocked ? L"산악 밭에는 돌감자 또는 바람보리를 심으세요 · C 씨앗 선택" : L"고원의 관개 시설을 먼저 조사하세요";
+                g_ItemNoticeTimer = 3.0f;
+                return;
+            }
+            if (!planted && farmRegion == 4 && (!g_CitySeedsUnlocked || g_SelectedSeed < 7 || g_SelectedSeed > 8))
+            {
+                g_ItemNotice = g_CitySeedsUnlocked ? L"유적밭에는 호박뿌리 또는 기억씨앗을 심으세요 · C 씨앗 선택" : L"관개도시 기록을 먼저 조사하세요";
+                g_ItemNoticeTimer = 3.0f;
+                return;
+            }
+            if (!planted && farmRegion == 5 && (!g_ScarSeedsUnlocked || g_SelectedSeed < 9 || g_SelectedSeed > 10))
+            {
+                g_ItemNotice = g_ScarSeedsUnlocked ? L"상흔지에는 정화무와 잿빛덩굴을 심으세요 · C 씨앗 선택" : L"오염된 뿌리를 먼저 조사하세요";
+                g_ItemNoticeTimer = 3.0f;
+                return;
+            }
+            if (!planted && farmRegion == 6 && (!g_SourceSeedUnlocked || g_SelectedSeed != 11))
+            {
+                g_ItemNotice = g_SourceSeedUnlocked ? L"근원 씨앗을 선택하세요 · C 씨앗 선택" : L"생명수 근원을 먼저 조사하세요";
                 g_ItemNoticeTimer = 3.0f;
                 return;
             }
@@ -1982,8 +3014,12 @@ namespace
                 cropType = -1;
                 if (farmRegion == 2 && harvestedSeed == 3) g_FloodCropsHarvested[0] = true;
                 if (farmRegion == 2 && harvestedSeed == 4) g_FloodCropsHarvested[1] = true;
-                const bool firstHarvest = harvestedSeed > 0 && !g_MistCropsHarvested[harvestedSeed == 1 ? 0 : 1] && harvestedSeed <= 2;
-                if (harvestedSeed == 1 || harvestedSeed == 2) g_MistCropsHarvested[harvestedSeed - 1] = true;
+                if (farmRegion == 3 && harvestedSeed >= 5 && harvestedSeed <= 6) g_HighlandHarvested[harvestedSeed - 5] = true;
+                if (farmRegion == 4 && harvestedSeed >= 7 && harvestedSeed <= 8) g_CityHarvested[harvestedSeed - 7] = true;
+                if (farmRegion == 5 && harvestedSeed >= 9 && harvestedSeed <= 10) g_ScarHarvested[harvestedSeed - 9] = true;
+                if (farmRegion == 6 && harvestedSeed == 11) g_SourceSeedHarvested = true;
+                const bool firstHarvest = farmRegion == 1 && (harvestedSeed == 1 || harvestedSeed == 2) && !g_MistCropsHarvested[harvestedSeed - 1];
+                if (farmRegion == 1 && (harvestedSeed == 1 || harvestedSeed == 2)) g_MistCropsHarvested[harvestedSeed - 1] = true;
                 if (farmRegion == 2 && harvestedSeed == 3 && g_FloodCropHarvestCount[0] < 2) ++g_FloodCropHarvestCount[0];
                 if (farmRegion == 2 && harvestedSeed == 4 && g_FloodCropHarvestCount[1] < 2) ++g_FloodCropHarvestCount[1];
                 AddExperience(firstHarvest ? 35 : (g_SoilHealth >= 70.0f ? 12 : 10));
@@ -1993,7 +3029,8 @@ namespace
                 else if (harvestedSeed == 4) g_HealingHerbCount += 1 + qualityBonus;
                 else if (harvestedSeed == 3) g_HealingHerbCount += qualityBonus;
                 ++g_HarvestedCropCount;
-                g_ItemNotice = std::wstring(SeedName(harvestedSeed)) + L" 수확 · 품질 보너스 " + (qualityBonus > 0 ? L"적용" : L"없음");
+                ++g_HarvestMaterials;
+                g_ItemNotice = std::wstring(SeedName(harvestedSeed)) + L" 수확 · 수확물 +1 · [R] 회복 약초 제작";
                 g_ItemNoticeTimer = 2.5f;
                 if (g_QuestStep == 5 && g_HarvestedCropCount >= g_MistwoodHarvestTarget)
                 {
@@ -2023,6 +3060,44 @@ namespace
                     g_ItemNotice = L"범람원 첫 수확 완료 · 수위 조절과 두 품종 재배를 마쳤습니다";
                     g_ItemNoticeTimer = 5.0f;
                 }
+                if (g_QuestStep == 15 && g_HighlandHarvested[0] && g_HighlandHarvested[1])
+                {
+                    g_QuestStep = 16;
+                    g_RegionRestored[3] = true;
+                    g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 15.0f);
+                    AddExperience(100);
+                    PublishRegionNews(3, L"산악 고원의 관개 시설과 계단밭이 되살아났습니다.");
+                    g_ItemNotice = L"산악 고원 복구 · 두 작물 수확과 물길 복구 완료";
+                    g_ItemNoticeTimer = 5.0f;
+                }
+                if (g_QuestStep == 18 && g_CityHarvested[0] && g_CityHarvested[1])
+                {
+                    g_QuestStep = 19;
+                    g_MonsterHealth = 12;
+                    g_MonsterAttackState = MonsterWaiting;
+                    g_MonsterAttackTimer = 1.0f;
+                    g_BossPlayerAggro = false;
+                    g_BossRetaliating = false;
+                    g_ItemNotice = L"두 작물의 생명력이 장치를 깨웠습니다 · 물길의 파수자를 막으세요";
+                    g_ItemNoticeTimer = 6.0f;
+                }
+                if (g_QuestStep == 23 && g_ScarHarvested[0] && g_ScarHarvested[1])
+                {
+                    g_QuestStep = 24;
+                    g_MonsterHealth = 16;
+                    g_MonsterAttackState = MonsterWaiting;
+                    g_MonsterAttackTimer = 1.0f;
+                    g_BossPlayerAggro = false;
+                    g_BossRetaliating = false;
+                    g_ItemNotice = L"정화 작물의 기운에 뿌리 오염체가 깨어났습니다";
+                    g_ItemNoticeTimer = 6.0f;
+                }
+                if (g_QuestStep == 27 && g_SourceSeedHarvested)
+                {
+                    g_QuestStep = 28;
+                    g_ItemNotice = L"근원 씨앗 수확 완료 · 생명수 장치로 돌아가세요";
+                    g_ItemNoticeTimer = 5.0f;
+                }
                 const float roll = std::sin(g_SceneTime * 13.7f + row * 4.1f + column * 9.3f) * 0.5f + 0.5f;
                 if (roll < 0.34f) SpawnDrop(0, g_PlayerX + 95.0f, g_PlayerY - 35.0f);
                 else if (roll < 0.52f) SpawnDrop(2, g_PlayerX + 95.0f, g_PlayerY - 35.0f);
@@ -2044,10 +3119,12 @@ namespace
         else g_TotoFollowing = true;
     }
 
-    void DamageMonster(float x, float y)
+    void DamageMonster(float x, float y, int bonusDamage = 0)
     {
-        if (g_QuestStep != 3 || g_MonsterDefeated) return;
-        const int damage = 1 + (g_WeaponShardCount > 0 ? 1 : 0);
+        if (!IsEnemyAlive(kBossTarget)) return;
+        const bool cityBoss = g_QuestStep == 19;
+        const bool scarBoss = g_QuestStep == 24;
+        const int damage = 1 + (g_WeaponShardCount > 0 ? 1 : 0) + bonusDamage;
         g_MonsterHealth -= damage;
         AddExperience(6);
         g_MonsterHitTimer = 0.22f;
@@ -2056,19 +3133,40 @@ namespace
         g_MonsterImpactPoint.y = y;
         if (g_MonsterHealth <= 0)
         {
+            ++g_MonstersDefeatedTotal;
             AddExperience(30);
             SpawnDrop(1, x + 92.0f, y + 30.0f);
             SpawnDrop(2, x - 92.0f, y - 30.0f);
-            g_MonsterDefeated = true;
             g_MonsterAttackState = MonsterDefeated;
-            g_QuestStep = 4;
+            if (scarBoss)
+            {
+                g_ScarBossDefeated = true;
+                g_RegionRestored[5] = true;
+                g_QuestStep = 25;
+                g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 15.0f);
+                PublishRegionNews(5, L"뿌리 오염체가 사라지고 상흔지에 정화된 물이 흐르기 시작했습니다.");
+                g_ItemNotice = L"상흔지 정화 완료 · 생명수 근원으로 가는 길을 찾으세요";
+                g_ItemNoticeTimer = 6.0f;
+            }
+            else if (cityBoss)
+            {
+                g_CityBossDefeated = true;
+                g_QuestStep = 20;
+                g_ItemNotice = L"물길의 파수자를 멈췄습니다 · 핵심 장치를 조사하세요";
+                g_ItemNoticeTimer = 5.0f;
+            }
+            else
+            {
+                g_MonsterDefeated = true;
+                g_QuestStep = 4;
+            }
         }
     }
 
-    void DamageSmallMonster(int targetId, float x, float y)
+    void DamageSmallMonster(int targetId, float x, float y, int bonusDamage = 0)
     {
         if (targetId < 0 || targetId >= kSmallMonsterCount || !g_SmallMonsters[targetId].active) return;
-        const int damage = 1 + (g_WeaponShardCount > 0 ? 1 : 0);
+        const int damage = 1 + (g_WeaponShardCount > 0 ? 1 : 0) + bonusDamage;
         SmallMonster& monster = g_SmallMonsters[targetId];
         monster.health -= damage;
         g_MonsterHitTimer = 0.18f;
@@ -2078,8 +3176,11 @@ namespace
         if (monster.health <= 0)
         {
             monster.active = false;
+            ++g_MonstersDefeatedTotal;
+            g_OrganicMaterials += g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionBoar ? 2 : 1;
             g_SmallMonsterRetaliating[targetId] = false;
-            AddExperience(20);
+            const int experience = 35 + monster.variant * 8;
+            AddExperience(experience);
             if (monster.variant == 0 && g_DesertResidentQuest == 1 && g_DesertCoreCount < 3)
             {
                 ++g_DesertCoreCount;
@@ -2092,8 +3193,13 @@ namespace
             const float dropRoll = std::sin(g_SceneTime * 17.3f + targetId * 8.1f) * 0.5f + 0.5f;
             if (dropRoll < 0.48f) SpawnDrop(2, x + 30.0f, y);
             else if (dropRoll > 0.78f) SpawnDrop(0, x - 30.0f, y);
-            g_ItemNotice = L"황야 마물 처치 · 경험치 +20";
-            g_ItemNoticeTimer = 2.4f;
+            if (!(monster.variant == 0 && g_DesertResidentQuest == 1 && g_DesertCoreCount <= 3))
+            {
+                g_ItemNotice = g_MoleRescued && g_TotoFollowing && g_ActiveCompanion == CompanionBoar ?
+                    L"마물 처치 · 멧돼지가 재료를 찾았습니다 · 유기물 +2" : std::wstring(L"마물 처치 · 경험치 +") + std::to_wstring(experience) + L" · 유기물 +1";
+                g_ItemNoticeTimer = 2.4f;
+            }
+            if (RegionAtWorld(x, y) == 2) AdvanceCompanionQuest(CompanionBoar);
             if (g_QuestStep == 6 && !g_SmallMonsters[4].active && !g_SmallMonsters[5].active)
             {
                 g_QuestStep = 7;
@@ -2143,7 +3249,7 @@ namespace
         g_AttackFlash = 0.24f;
         float monsterX, monsterY;
         GetMonsterWorldPosition(&monsterX, &monsterY);
-        if (g_QuestStep == 3 && IsInFrontArc(monsterX, monsterY, 172.0f, 92.0f,
+        if (IsEnemyAlive(kBossTarget) && IsInFrontArc(monsterX, monsterY, 172.0f, 92.0f,
             g_PlayerAttackFacingX, g_PlayerAttackFacingY))
         {
             g_BossPlayerAggro = true;
@@ -2267,9 +3373,10 @@ namespace
                     if (g_TotoAttackTargetId == kBossTarget)
                     {
                         g_BossPlayerAggro = true;
-                        DamageMonster(g_TotoAttackTarget.x, g_TotoAttackTarget.y);
+                        DamageMonster(g_TotoAttackTarget.x, g_TotoAttackTarget.y, g_ActiveCompanion == CompanionBoar ? 1 : 0);
                     }
-                    else DamageSmallMonster(g_TotoAttackTargetId, g_TotoAttackTarget.x, g_TotoAttackTarget.y);
+                    else DamageSmallMonster(g_TotoAttackTargetId, g_TotoAttackTarget.x, g_TotoAttackTarget.y,
+                        g_ActiveCompanion == CompanionBoar ? 1 : 0);
                 }
             }
             if (g_TotoAttackTimer < 0.0f) { g_TotoAttackTimer = 0.0f; g_TotoAttackTargetId = kNoEnemyTarget; }
@@ -2286,16 +3393,17 @@ namespace
                 StartTotoAttack(targetId);
         }
 
-        if (g_QuestStep != 3 || g_MonsterDefeated) return;
+        if (!IsEnemyAlive(kBossTarget)) return;
+        const WorldPoint bossOrigin = g_QuestStep == 24 ? kScarBoss : (g_QuestStep == 19 ? kCityBoss : kMonster);
 
         switch (g_MonsterAttackState)
         {
         case MonsterWaiting:
             g_MonsterAttackTimer -= dt;
-            if (g_MonsterAttackTimer <= 0.0f && Distance(g_PlayerX, g_PlayerY, kMonster.x, kMonster.y) < 340.0f)
+            if (g_MonsterAttackTimer <= 0.0f && Distance(g_PlayerX, g_PlayerY, bossOrigin.x, bossOrigin.y) < 340.0f)
             {
-                const float dx = g_PlayerX - kMonster.x;
-                const float dy = g_PlayerY - kMonster.y;
+                const float dx = g_PlayerX - bossOrigin.x;
+                const float dy = g_PlayerY - bossOrigin.y;
                 const float distance = std::sqrt(dx * dx + dy * dy);
                 if (distance > 0.001f)
                 {
@@ -2357,6 +3465,18 @@ namespace
         g_LastUpdateTime = now;
         if (dt > 0.05f) dt = 0.05f;
         g_SceneTime += dt;
+        for (int region = 0; region < kRegionCount; ++region)
+        {
+            g_VillageRestCooldown[region] = MaxFloat(0.0f, g_VillageRestCooldown[region] - dt);
+            VillageJob& job = g_VillageJobs[region];
+            if (job.state == 2)
+            {
+                job.cooldown -= dt;
+                if (job.cooldown <= 0.0f) job.state = 0;
+            }
+            for (int index = 0; index < 3; ++index)
+                g_GatherCooldown[region][index] = MaxFloat(0.0f, g_GatherCooldown[region][index] - dt);
+        }
         const float totoYawDelta = FacingYaw(g_PlayerDirection) - g_TotoFacingYaw;
         float wrappedTotoYawDelta = totoYawDelta;
         while (wrappedTotoYawDelta > 3.14159265f) wrappedTotoYawDelta -= 6.2831853f;
@@ -2370,6 +3490,21 @@ namespace
             g_MonitorWriteTimer = 0.5f;
         }
         if (g_ItemNoticeTimer > 0.0f) g_ItemNoticeTimer -= dt;
+        if (g_MoleRescued && g_ItemNoticeTimer <= 0.0f)
+        {
+            for (int i = 1; i < CompanionCount; ++i)
+            {
+                if (!IsRegionUnlocked(i) || g_CompanionRecruited[i] || g_CompanionHintShown[i] ||
+                    Distance(g_PlayerX, g_PlayerY, kCompanionMeeting[i].x, kCompanionMeeting[i].y) > 1100.0f) continue;
+                float dx, dy;
+                WorldToScreen(kCompanionMeeting[i].x, kCompanionMeeting[i].y, &dx, &dy);
+                const wchar_t* direction = std::abs(dx) > std::abs(dy) ? (dx < 0.0f ? L"왼쪽" : L"오른쪽") : (dy > 0.0f ? L"위쪽" : L"아래쪽");
+                g_ItemNotice = std::wstring(CompanionName(static_cast<CompanionKind>(i))) + L"의 기척 · " + direction + L"을 살펴보고 G로 만나세요";
+                g_ItemNoticeTimer = 6.0f;
+                g_CompanionHintShown[i] = true;
+                break;
+            }
+        }
         UpdateCombat(dt);
         UpdateAmbientMonsterSpawning(dt);
 
@@ -2418,18 +3553,21 @@ namespace
             g_PlayerX = kBackdropCenter.x + (clampedX + clampedY) * kInvSqrtTwo;
             g_PlayerY = kBackdropCenter.y + (clampedY - clampedX) * kInvSqrtTwo;
         }
-        const float growTime = MaxFloat(1.8f, 5.0f - 0.65f * g_FarmCharmCount);
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 3; ++column)
+            {
+                const int crop = g_PlotCropType[row][column] < 0 ? 0 : g_PlotCropType[row][column];
+                const float growTime = CropGrowTime(crop);
                 if (g_PlantedPlots[row][column] && g_PlotGrowth[row][column] < growTime)
-                    g_PlotGrowth[row][column] = MinFloat(growTime, g_PlotGrowth[row][column] + dt);
+                    g_PlotGrowth[row][column] = MinFloat(growTime, g_PlotGrowth[row][column] + dt * CompanionGrowthMultiplier(kFarm));
+            }
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 3; ++column)
             {
                 const int crop = g_MistPlotCropType[row][column] < 0 ? 1 : g_MistPlotCropType[row][column];
                 const float mistGrowTime = CropGrowTime(crop);
                 if (g_MistPlantedPlots[row][column] && g_MistPlotGrowth[row][column] < mistGrowTime)
-                    g_MistPlotGrowth[row][column] = MinFloat(mistGrowTime, g_MistPlotGrowth[row][column] + dt);
+                    g_MistPlotGrowth[row][column] = MinFloat(mistGrowTime, g_MistPlotGrowth[row][column] + dt * CompanionGrowthMultiplier(kMistwoodFarm));
             }
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 3; ++column)
@@ -2437,8 +3575,33 @@ namespace
                 const int crop = g_FloodPlotCropType[row][column] < 0 ? 3 : g_FloodPlotCropType[row][column];
                 const float floodGrowTime = CropGrowTime(crop);
                 if (g_FloodPlantedPlots[row][column] && g_FloodPlotGrowth[row][column] < floodGrowTime)
-                    g_FloodPlotGrowth[row][column] = MinFloat(floodGrowTime, g_FloodPlotGrowth[row][column] + dt);
+                    g_FloodPlotGrowth[row][column] = MinFloat(floodGrowTime, g_FloodPlotGrowth[row][column] + dt * CompanionGrowthMultiplier(kFloodplainFarm));
             }
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+            {
+                const int crop = g_HighlandCrop[row][column] < 0 ? 5 : g_HighlandCrop[row][column];
+                const float growTime = CropGrowTime(crop);
+                if (g_HighlandPlanted[row][column] && g_HighlandGrowth[row][column] < growTime)
+                    g_HighlandGrowth[row][column] = MinFloat(growTime, g_HighlandGrowth[row][column] + dt * CompanionGrowthMultiplier(kHighlandFarm));
+            }
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+            {
+                const int crop = g_CityCrop[row][column] < 0 ? 7 : g_CityCrop[row][column];
+                const float growTime = CropGrowTime(crop);
+                if (g_CityPlanted[row][column] && g_CityGrowth[row][column] < growTime)
+                    g_CityGrowth[row][column] = MinFloat(growTime, g_CityGrowth[row][column] + dt * CompanionGrowthMultiplier(kCityFarm));
+            }
+        for (int region = 0; region < 2; ++region)
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 3; ++column)
+                {
+                    const int seed = g_LateCrop[region][row][column] < 0 ? (region == 0 ? 9 : 11) : g_LateCrop[region][row][column];
+                    const float growTime = CropGrowTime(seed);
+                    if (g_LatePlanted[region][row][column] && g_LateGrowth[region][row][column] < growTime)
+                        g_LateGrowth[region][row][column] = MinFloat(growTime, g_LateGrowth[region][row][column] + dt * CompanionGrowthMultiplier(region == 0 ? kScarFarm : kSourceFarm));
+                }
         for (int i = 0; i < 12; ++i)
         {
             if (g_WorldDrops[i].active && Distance(g_PlayerX, g_PlayerY,
@@ -2471,6 +3634,30 @@ namespace
     {
         const bool wasDown = key < 256 ? g_Keys[key] : false;
         g_Keys[key] = true;
+        if (!wasDown && g_QuestStep == 29 && (key == '1' || key == '2'))
+        {
+            g_EndingChoice = key - '0';
+            g_QuestStep = 30;
+            g_RegionRestored[6] = true;
+            if (g_EndingChoice == 2)
+            {
+                for (int region = 0; region < kRegionCount; ++region)
+                {
+                    g_RegionRestored[region] = true;
+                    g_VillageGardenRestored[region] = true;
+                }
+                g_SoilHealth = 100.0f;
+                g_ItemNotice = L"나눔의 결말 · 생명수의 흐름이 각 마을로 돌아갑니다";
+                PublishRegionNews(6, L"생명수의 흐름이 여러 지역으로 돌아가고 마을의 정원이 피어납니다.");
+            }
+            else
+            {
+                g_ItemNotice = L"집중의 결말 · 근원이 빛나고 생명력은 한곳에 모입니다";
+                PublishRegionNews(6, L"생명력이 근원에 집중되어 고대 장치가 강한 빛을 냅니다.");
+            }
+            g_ItemNoticeTimer = 12.0f;
+            return;
+        }
         if (!wasDown && g_MoleRescued && key >= '1' && key <= '3')
         {
             g_CompanionMode = static_cast<CompanionMode>(key - '0');
@@ -2478,8 +3665,8 @@ namespace
             g_TotoAttackTimer = 0.0f;
             g_TotoAttackTargetId = kNoEnemyTarget;
             g_TotoAttackCooldown = 0.0f;
-            g_ItemNotice = key == '1' ? L"토토 명령: 주변 마물을 자동 공격합니다" :
-                (key == '2' ? L"토토 명령: 내가 공격하거나 나를 노리는 마물을 돕습니다" : L"토토 명령: 공격하지 않고 대기합니다");
+            g_ItemNotice = key == '1' ? L"동료 명령: 주변 마물을 자동 공격합니다" :
+                (key == '2' ? L"동료 명령: 내가 공격하거나 나를 노리는 마물을 돕습니다" : L"동료 명령: 공격하지 않습니다");
             g_ItemNoticeTimer = 2.8f;
         }
         if (!wasDown && (key == 'g' || key == 'G')) Interact();
@@ -2491,6 +3678,51 @@ namespace
             g_ItemNoticeTimer = 2.2f;
         }
         if (!wasDown && (key == 'q' || key == 'Q')) ToggleTotoFollow();
+        if (!wasDown && (key == 'v' || key == 'V') && g_MoleRescued)
+        {
+            const int current = static_cast<int>(g_ActiveCompanion);
+            for (int offset = 1; offset <= CompanionCount; ++offset)
+            {
+                const int next = (current + offset) % CompanionCount;
+                if (!g_CompanionRecruited[next]) continue;
+                g_ActiveCompanion = static_cast<CompanionKind>(next);
+                g_TotoFollowing = true;
+                g_TotoAttackTimer = 0.0f;
+                g_TotoAttackTargetId = kNoEnemyTarget;
+                g_TotoAttackCooldown = 1.0f;
+                g_ItemNotice = std::wstring(L"동행 변경 · ") + CompanionName(g_ActiveCompanion) +
+                    (g_ActiveCompanion == CompanionMole ? L" · 가까운 밭의 작물 성장 보조" :
+                    (g_ActiveCompanion == CompanionHawk ? L" · 가까운 적을 표시" :
+                    (g_ActiveCompanion == CompanionBoar ? L" · 돌진과 유기물 보너스" : L" · 채집 보너스")));
+                g_ItemNoticeTimer = 5.0f;
+                break;
+            }
+        }
+        if (!wasDown && key == 'b')
+        {
+            if (!IsInsideFarm(g_PlayerX, g_PlayerY)) g_ItemNotice = L"밭에 서서 [B]를 눌러 퇴비를 사용하세요";
+            else if (g_OrganicMaterials < 2) g_ItemNotice = L"퇴비 재료가 부족합니다 · 마물에게서 유기물 2개를 모으세요";
+            else if (g_SoilHealth >= 100.0f) g_ItemNotice = L"토양의 생명력이 이미 충분합니다";
+            else
+            {
+                g_OrganicMaterials -= 2;
+                g_SoilHealth = MinFloat(100.0f, g_SoilHealth + 10.0f);
+                AddExperience(8);
+                g_ItemNotice = L"유기물 2개로 퇴비 사용 · 토양 +10 · 경험치 +8";
+            }
+            g_ItemNoticeTimer = 4.0f;
+        }
+        if (!wasDown && key == 'r')
+        {
+            if (g_HarvestMaterials < 2) g_ItemNotice = L"수확물 2개가 필요합니다 · 작물을 수확하세요";
+            else
+            {
+                g_HarvestMaterials -= 2;
+                ++g_HealingHerbCount;
+                g_ItemNotice = L"수확물 2개로 회복 약초 제작 · [H] 사용";
+            }
+            g_ItemNoticeTimer = 4.0f;
+        }
         if (!wasDown && (key == 'h' || key == 'H') && g_HealingHerbCount > 0 && g_PlayerHealth < 5.0f)
         {
             --g_HealingHerbCount;
@@ -2509,6 +3741,13 @@ namespace
         if (g_Renderer) g_Renderer->Resize(g_WindowWidth, g_WindowHeight);
     }
     void FramebufferSizeCallback(GLFWwindow*, int width, int height) { Reshape(width, height); }
+    void WindowFocusCallback(GLFWwindow*, int focused)
+    {
+        if (focused) return;
+        std::memset(g_Keys, 0, sizeof(g_Keys));
+        std::memset(g_SpecialKeys, 0, sizeof(g_SpecialKeys));
+        g_IsMoving = false;
+    }
     void KeyCallback(GLFWwindow* window, int key, int, int action, int)
     {
         if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
@@ -2573,6 +3812,8 @@ int main()
 
     glfwSetKeyCallback(window, KeyCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+    glfwSetWindowFocusCallback(window, WindowFocusCallback);
+    glfwSetWindowSizeLimits(window, 640, 480, GLFW_DONT_CARE, GLFW_DONT_CARE);
     int framebufferWidth = 0, framebufferHeight = 0;
     glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
     Reshape(framebufferWidth, framebufferHeight);
